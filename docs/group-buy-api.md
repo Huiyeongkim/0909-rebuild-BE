@@ -1,0 +1,127 @@
+# 공동구매 API 명세 초안
+
+상태: 검토 초안. [도메인 명세](group-buy-domain.md)의 확정 규칙을 반영했다. 백엔드는 Java·Spring이며 포인트 전액, Toss 전액, 혼합 결제를 지원한다. 가입 지급량·구매 적립률은 설정값으로 두고 수치는 미정이다. 첫 관리자 권한은 사용자가 DB에서 설정한다.
+
+## 회원·운영자 자격 API
+
+| 메서드·경로 | 목적 | 주요 규칙 |
+| --- | --- | --- |
+| `POST /auth/signup` | 이메일·비밀번호 가입 | 이메일 중복 방지; 가입 포인트 1회 지급 |
+| `POST /auth/login` | 기본 로그인 | 인증 성공 시 로그인 상태 생성 |
+| `POST /auth/logout` | 로그아웃 | 현재 로그인 상태 종료 |
+| `GET /me/addresses` | 내 배송지 목록 조회 | 본인 배송지만 반환 |
+| `POST /me/addresses` | 배송지 등록 | 수령인·연락처·우편번호·주소 입력; 기본 배송지 지정 가능 |
+| `PATCH /me/addresses/{addressId}` | 배송지 수정·기본 배송지 변경 | 본인 배송지만 변경 |
+| `DELETE /me/addresses/{addressId}` | 배송지 삭제 | 본인 배송지만 삭제; 기존 주문의 주소 사본은 유지 |
+| `POST /operator-applications` | 운영자 자격 신청 | 로그인 회원만 신청; 중복 신청 방지 |
+| `GET /operator-applications/me` | 내 신청 상태 조회 | 본인 신청만 조회 |
+| `GET /admin/operator-applications` | 운영자 신청 목록 | 관리자만 조회 |
+| `POST /admin/operator-applications/{applicationId}/approval` | 운영자 신청 승인 | 관리자만 승인; 중복 승인 방지 |
+
+## 고객 API
+
+| 메서드·경로 | 목적 | 주요 규칙 |
+| --- | --- | --- |
+| `GET /group-buys` | 공동구매 목록·검색 | 공개된 공동구매만 반환; 선택 필터 `q`(제목 키워드), `status`; 페이지 조회 |
+| `GET /group-buys/{groupBuyId}` | 상세·모집 현황 조회 | 목표·최대·현재 결제 완료 수량과 마감 시각 표시 |
+| `POST /group-buys/{groupBuyId}/orders` | 수량·사용 포인트·배송지 선택 및 주문 생성 | `OPEN` 상태에서만 허용; 고객별 참여 제한 없음; 최대 판매 수량 안에서 10분간 임시 확보; 본인 배송지만 선택; 중복 요청 방지 키 필요. 서버가 총액과 Toss 결제액을 계산하고 포인트를 확보. Toss 결제액이 0이면 즉시 완료 |
+| `POST /orders/{orderId}/toss-confirmation` | Toss 인증 결과 승인 | 주문 소유자·저장 주문번호·Toss 결제액·10분 만료 여부 검증 후 서버가 Toss 승인 API 호출. 승인 성공 시 확보한 포인트를 차감 확정하고 주문 결제 완료 처리 |
+| `GET /me/orders` | 내 주문 목록 조회 | 본인 주문만 최신순·페이지 조회; 주문·결제·가상 배송 상태와 상품 이름·대표 이미지 표시 |
+| `GET /orders/{orderId}` | 내 주문·결제·취소·배송 상태 조회 | 주문 소유자만 조회; 배송이 시작된 주문은 가상 배송 상태와 다음 전환 예정 시각 반환 |
+| `POST /orders/{orderId}/cancellation` | 참여·주문 취소 | 모집 중 또는 공동구매 성공 후 배송 `REQUESTED` 단계에 접수; 모집 중 수락 건은 성립 판정 수량에서 제외; 결제 취소는 비동기로 완료 가능 |
+| `GET /me/points` | 사용 가능·확보 중 포인트 조회 | 본인 잔액만 조회 |
+| `GET /me/point-transactions` | 포인트 적립·사용·복원 이력 조회 | 본인 이력만 조회 |
+
+## 운영자 API
+
+| 메서드·경로 | 목적 | 주요 규칙 |
+| --- | --- | --- |
+| `POST /operator/products` | 내 상품 등록 | 승인된 운영자만 가능; 이름·설명·카테고리 입력 |
+| `GET /operator/products` | 내 상품 목록 조회 | 등록 운영자 본인 상품만 반환 |
+| `GET /operator/products/{productId}` | 내 상품 상세 조회 | 등록 운영자만 조회 |
+| `PATCH /operator/products/{productId}` | 내 상품 수정 | 등록 운영자만 수정; 진행 중인 공동구매에 연결된 상품 수정 정책은 후속 결정 |
+| `POST /operator/products/{productId}/images` | 상품 이미지 추가 | 등록 운영자만 가능; 대표 이미지와 상세 이미지 구분; 바이너리는 DB에 저장하고 응답은 이미지 ID 반환 |
+| `DELETE /operator/products/{productId}/images/{imageId}` | 상품 이미지 삭제 | 등록 운영자만 가능; 공개 상품의 대표 이미지 유지 |
+| `POST /operator/group-buys` | 공동구매 초안 생성 | 승인된 운영자의 본인 상품만 연결; 목표 수량·최대 판매 수량·가격·모집 기간 검증; 공개 전 대표 이미지 필요 |
+| `PATCH /operator/group-buys/{groupBuyId}` | 내 초안 수정 | 등록 운영자만 가능; 공개 후 가격·수량·마감 시각의 수정 정책은 별도 결정 |
+| `POST /operator/group-buys/{groupBuyId}/open` | 내 공동구매 모집 시작 | 등록 운영자만 가능; `DRAFT`에서만 허용 |
+| `GET /operator/group-buys/{groupBuyId}/orders` | 내 공동구매 주문 목록·검색 | 등록 운영자만 가능; 선택 필터 `orderId`, `status`; 페이지 조회; 처리 실패 건 식별 |
+| `GET /operator/notifications` | 내 운영 알림 목록 조회 | 결제 완료와 목표 수량 도달 알림 반환; 최신순·페이지 조회; 응답에 읽지 않은 알림 수 포함 |
+| `PATCH /operator/notifications/{notificationId}` | 내 알림 읽음 처리 | 알림 수신 운영자만 가능; 중복 요청에도 읽음 상태 유지 |
+
+마감 시 신규 주문을 막고 기존 결제 시도는 `주문 생성 시각 + 10분`까지 `CLOSING`에서 정리한다. 공동구매 성공 수량은 확정 시점의 값을 보존한다. 가상 배송은 성공 시 `REQUESTED`로 시작해 30초 뒤 `IN_TRANSIT`, 다시 30초 뒤 `DELIVERED`가 된다. 배송 완료 시 구매 포인트를 한 번만 적립한다. 운영자 수동 마감 API는 운영 정책이 정해질 때 추가한다.
+
+## 결제 연동 경계
+
+- 자체 포인트: 가입 시 1회 적립, 배송 완료된 구매에 1회 적립을 기록한다. 결제에 사용할 포인트는 주문 생성 시 확보하고, Toss 성공 시 차감을 확정한다. 취소·실패 시 확보 해제 또는 사용분 복원을 별도 이력으로 기록한다. 동일 주문의 변동은 중복 적용하지 않는다.
+- Toss Payments: 브라우저 인증 후 서버가 주문번호·금액을 대조하고 [결제 승인 API](https://docs.tosspayments.com/reference)를 호출한다. 승인된 `paymentKey`를 저장한다. 취소 시 [결제 취소 API](https://docs.tosspayments.com/guides/v2/cancel-payment)를 호출하고 멱등키를 사용한다.
+- 브라우저가 보낸 결제 성공 주장만으로 주문을 `PAID`로 바꾸지 않는다. 서버의 중복 승인·중복 취소 요청도 한 번의 결과로 반영한다. Toss 시크릿 키는 서버에만 보관한다.
+- 첫 연동은 카드·간편결제의 테스트 결제만 제공한다. 가상계좌 등 비동기 결제수단을 추가할 때 별도 웹훅·입금 완료 처리 흐름을 설계한다.
+
+## 응답에 필요한 주요 필드
+
+- 상품: `id`, `name`, `description`, `category`, `thumbnailUrl`, `detailImageUrls`.
+- 공동구매: `id`, `productId`, `title`, `unitPrice`, `targetQuantity`, `maxQuantity`, `paidQuantity`, `finalPaidQuantity`, `startsAt`, `endsAt`, `status`.
+- 주문: `id`, `groupBuyId`, `productName`, `productThumbnailUrl`, `unitPrice`, `quantity`, `totalPrice`, `pointAmount`, `tossAmount`, `status`, `paymentStatus`, `paymentExpiresAt`, `shipmentStatus`, `nextShipmentTransitionAt`, `shippingAddress`.
+- 배송지: `id`, `recipientName`, `phone`, `postalCode`, `addressLine1`, `addressLine2`, `isDefault`. 주문의 `shippingAddress`는 주문 당시 값의 사본이다.
+- 운영자 알림: `id`, `type`, `groupBuyId`, `orderId`, `quantity`, `paidQuantity`, `targetQuantity`, `createdAt`, `readAt`. 유형에 해당하는 필드만 채운다. 목록 응답에는 `unreadCount`를 포함한다.
+- 포인트 잔액: 음수 가능 `balance`, 0 이상 `availablePoints`, `reservedPoints`; 이력에는 발생 원인과 연결된 회원·주문을 기록한다. 음수 잔액은 새 포인트 사용을 막고 이후 적립으로 먼저 상계한다.
+- 금액은 서버가 상품 가격과 수량으로 계산한다. 고객이 보낸 금액을 신뢰하지 않는다.
+
+## 핵심 요청·응답 예시
+
+아래 값은 형식 설명용이며 포인트 적립 설정값이나 실제 주문 데이터를 뜻하지 않는다. 금액 단위는 원이다.
+
+### 공동구매 생성
+
+`POST /operator/group-buys`
+
+```json
+{
+  "productId": "운영자 본인 상품 ID",
+  "title": "공동구매 상품",
+  "unitPrice": 10000,
+  "targetQuantity": 10,
+  "maxQuantity": 30,
+  "startsAt": "2027-01-01T10:00:00+09:00",
+  "endsAt": "2027-01-02T10:00:00+09:00"
+}
+```
+
+응답은 생성된 `groupBuyId`와 `DRAFT` 상태를 반환한다. 서버는 목표 수량이 최대 수량보다 크거나 모집 종료 시각이 시작 시각보다 이른 요청을 거절한다.
+
+### 주문 생성
+
+`POST /group-buys/{groupBuyId}/orders`
+
+```json
+{
+  "quantity": 2,
+  "pointAmount": 5000,
+  "addressId": "내 배송지 ID"
+}
+```
+
+서버는 상품 가격 10000원인 경우 `totalPrice=20000`, `pointAmount=5000`, `tossAmount=15000`을 계산한다. 응답에는 내부 `orderId`, Toss에 전달할 `tossOrderId`와 `tossAmount`, 주문·결제 상태, 결제 시도 만료 시각을 포함한다. 포인트 전액 결제에서는 `tossAmount=0`이고 Toss 승인 단계가 없다. 주문 생성 요청에는 재시도 구분을 위한 멱등키가 필요하다.
+
+### Toss 승인
+
+`POST /orders/{orderId}/toss-confirmation`
+
+```json
+{
+  "paymentKey": "결제창에서 받은 결제 키",
+  "tossOrderId": "주문 생성 응답의 Toss 주문번호",
+  "amount": 15000
+}
+```
+
+서버는 로그인 회원의 주문인지 확인하고 저장된 `tossOrderId`·`tossAmount`와 요청값을 대조한 뒤 Toss 승인 API를 호출한다. 승인 성공 시 응답에는 `PAID` 주문 상태를 반환한다. 응답을 받지 못한 재시도는 저장된 주문·Toss 결제 상태를 확인해 중복 승인하지 않는다.
+
+## 후속 결정
+
+- 로그인 세션 방식과 운영자 신청 반려·재신청 정책.
+- 가입 포인트 지급량, 구매 적립률, 포인트 유효기간.
+- 배송 중·완료 후 반품·환불 요청 정책.
+- DB 이미지의 허용 형식·최대 크기, 공개 중 상품 수정 정책, 배송지 입력 형식과 보존 기간.
+- 응답 스키마, 페이지네이션, 오류 코드와 HTTP 상태 코드.

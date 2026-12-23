@@ -1,0 +1,11 @@
+spring:
+  application:
+    name: gonggu
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:gonggu}?characterEncoding=UTF-8&serverTimezone=UTC
+    username: ${DB_USERNAME:gonggu}
+    password: ${DB_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
