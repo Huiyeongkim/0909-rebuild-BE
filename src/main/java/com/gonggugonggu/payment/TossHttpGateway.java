@@ -51,7 +51,8 @@ public class TossHttpGateway implements TossGateway {
                     .retrieve().body(JsonNode.class);
             return payment(response);
         } catch (RestClientResponseException exception) {
-            if (exception.getStatusCode().is5xxServerError()) throw new TossUnavailableException();
+            if (exception.getStatusCode().is5xxServerError()
+                    || exception.getStatusCode().value() == 429) throw new TossUnavailableException();
             throw new TossPaymentException("Toss 결제 승인이 거절되었습니다.");
         } catch (ResourceAccessException exception) {
             throw new TossUnavailableException();
@@ -90,7 +91,8 @@ public class TossHttpGateway implements TossGateway {
                     .retrieve().body(JsonNode.class);
             return payment(response);
         } catch (RestClientResponseException exception) {
-            if (exception.getStatusCode().is5xxServerError()) throw new TossUnavailableException();
+            if (exception.getStatusCode().is5xxServerError()
+                    || exception.getStatusCode().value() == 429) throw new TossUnavailableException();
             throw new TossPaymentException("Toss 결제 취소가 거절되었습니다.");
         } catch (ResourceAccessException exception) {
             throw new TossUnavailableException();
