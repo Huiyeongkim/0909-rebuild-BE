@@ -32,6 +32,12 @@ public class ProductExceptionHandler {
                 .body(new ApiError("THUMBNAIL_ALREADY_EXISTS", "대표 이미지가 이미 있습니다."));
     }
 
+    @ExceptionHandler(IllegalStateException.class)
+    ResponseEntity<ApiError> publishedProduct() {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new ApiError("PRODUCT_PUBLISHED", "공개된 공동구매에 연결된 상품은 수정할 수 없습니다."));
+    }
+
     @ExceptionHandler({IllegalArgumentException.class, MethodArgumentTypeMismatchException.class,
             MissingServletRequestPartException.class})
     ResponseEntity<ApiError> invalidRequest() {

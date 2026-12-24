@@ -1,0 +1,117 @@
+package com.gonggugonggu.groupbuy.domain;
+
+import com.gonggugonggu.common.entity.BaseEntity;
+import com.gonggugonggu.product.domain.Product;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+import java.time.Instant;
+
+@Entity
+@Table(name = "group_buys")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class GroupBuy extends BaseEntity {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "product_id", nullable = false)
+    private Product product;
+
+    @Column(nullable = false, length = 120)
+    private String title;
+
+    @Column(name = "unit_price", nullable = false)
+    private long unitPrice;
+
+    @Column(name = "target_quantity", nullable = false)
+    private int targetQuantity;
+
+    @Column(name = "max_quantity", nullable = false)
+    private int maxQuantity;
+
+    @Column(name = "paid_quantity", nullable = false)
+    private int paidQuantity;
+
+    @Column(name = "final_paid_quantity")
+    private Integer finalPaidQuantity;
+
+    @Column(name = "starts_at", nullable = false)
+    private Instant startsAt;
+
+    @Column(name = "ends_at", nullable = false)
+    private Instant endsAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private GroupBuyStatus status;
+
+    private GroupBuy(Product product, String title, long unitPrice, int targetQuantity,
+                     int maxQuantity, Instant startsAt, Instant endsAt) {
+        this.product = product;
+        changeDetails(title, unitPrice, targetQuantity, maxQuantity, startsAt, endsAt);
+        this.status = GroupBuyStatus.DRAFT;
+    }
+
+    public static GroupBuy draft(Product product, String title, long unitPrice, int targetQuantity,
+                                 int maxQuantity, Instant startsAt, Instant endsAt) {
+        return new GroupBuy(product, title, unitPrice, targetQuantity, maxQuantity, startsAt, endsAt);
+    }
+
+    public void update(String title, Long unitPrice, Integer targetQuantity,
+                       Integer maxQuantity, Instant startsAt, Instant endsAt) {
+        if (status != GroupBuyStatus.DRAFT) {
+            throw new IllegalStateException("공개된 공동구매는 수정할 수 없습니다.");
+        }
+        if (title == null && unitPrice == null && targetQuantity == null && maxQuantity == null
+                && startsAt == null && endsAt == null) {
+            throw new IllegalArgumentException("수정할 항목이 없습니다.");
+        }
+        changeDetails(title == null ? this.title : title, unitPrice == null ? this.unitPrice : unitPrice,
+                targetQuantity == null ? this.targetQuantity : targetQuantity,
+                maxQuantity == null ? this.maxQuantity : maxQuantity,
+                startsAt == null ? this.startsAt : startsAt, endsAt == null ? this.endsAt : endsAt);
+    }
+
+    public void open(Instant now, boolean hasThumbnail) {
+        if (status != GroupBuyStatus.DRAFT) {
+            throw new IllegalStateException("초안 공동구매만 공개할 수 있습니다.");
+        }
+        if (!hasThumbnail) {
+            throw new IllegalStateException("대표 이미지가 있어야 공개할 수 있습니다.");
+        }
+        if (now.isBefore(startsAt) || !now.isBefore(endsAt)) {
+            throw new IllegalStateException("모집 기간에만 공개할 수 있습니다.");
+        }
+        status = GroupBuyStatus.OPEN;
+    }
+
+    private void changeDetails(String title, long unitPrice, int targetQuantity,
+                               int maxQuantity, Instant startsAt, Instant endsAt) {
+        if (title == null || title.isBlank() || title.trim().length() > 120 || unitPrice <= 0
+                || targetQuantity < 1 || maxQuantity < targetQuantity || startsAt == null
+                || endsAt == null || !endsAt.isAfter(startsAt)) {
+            throw new IllegalArgumentException("공동구매 입력 값이 올바르지 않습니다.");
+        }
+        this.title = title.trim();
+        this.unitPrice = unitPrice;
+        this.targetQuantity = targetQuantity;
+        this.maxQuantity = maxQuantity;
+        this.startsAt = startsAt;
+        this.endsAt = endsAt;
+    }
+}

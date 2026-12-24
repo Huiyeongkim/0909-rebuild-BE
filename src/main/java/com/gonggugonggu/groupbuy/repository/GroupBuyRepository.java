@@ -1,0 +1,41 @@
+package com.gonggugonggu.groupbuy.repository;
+
+import com.gonggugonggu.groupbuy.domain.GroupBuy;
+import com.gonggugonggu.groupbuy.domain.GroupBuyStatus;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.util.List;
+import java.util.Optional;
+
+public interface GroupBuyRepository extends JpaRepository<GroupBuy, Long> {
+    @EntityGraph(attributePaths = "product")
+    List<GroupBuy> findAllByProductOwnerEmailOrderByCreatedAtDescIdDesc(String email);
+
+    @EntityGraph(attributePaths = "product")
+    Optional<GroupBuy> findByIdAndProductOwnerEmail(Long id, String email);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select g from GroupBuy g where g.id = :id and g.product.owner.email = :email")
+    Optional<GroupBuy> findOwnedWithLock(@Param("id") Long id, @Param("email") String email);
+
+    @EntityGraph(attributePaths = "product")
+    @Query("select g from GroupBuy g where g.status <> :draft "
+            + "and (:status is null or g.status = :status) "
+            + "and (:q is null or lower(g.title) like lower(concat('%', :q, '%')))")
+    Page<GroupBuy> searchPublished(@Param("draft") GroupBuyStatus draft,
+                                   @Param("status") GroupBuyStatus status,
+                                   @Param("q") String q, Pageable pageable);
+
+    @EntityGraph(attributePaths = "product")
+    @Query("select g from GroupBuy g where g.id = :id and g.status <> :draft")
+    Optional<GroupBuy> findPublishedById(@Param("id") Long id, @Param("draft") GroupBuyStatus draft);
+
+    boolean existsByProductIdAndStatusNot(Long productId, GroupBuyStatus status);
+}
