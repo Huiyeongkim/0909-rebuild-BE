@@ -1,4 +1,4 @@
-package com.gonggugonggu.auth;
+package com.gonggugonggu.auth.exception;
 
 public class InvalidPasswordException extends RuntimeException {
     public InvalidPasswordException() {

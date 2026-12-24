@@ -1,5 +1,8 @@
-package com.gonggugonggu.auth;
+package com.gonggugonggu.auth.controller;
 
+import com.gonggugonggu.auth.dto.ApiError;
+import com.gonggugonggu.auth.exception.DuplicateEmailException;
+import com.gonggugonggu.auth.exception.InvalidPasswordException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;

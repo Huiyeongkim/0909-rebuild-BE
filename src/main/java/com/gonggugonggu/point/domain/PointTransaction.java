@@ -1,6 +1,6 @@
-package com.gonggugonggu.point;
+package com.gonggugonggu.point.domain;
 
-import com.gonggugonggu.member.Member;
+import com.gonggugonggu.member.domain.Member;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.FetchType;

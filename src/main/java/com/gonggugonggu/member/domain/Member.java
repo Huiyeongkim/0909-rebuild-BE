@@ -1,4 +1,4 @@
-package com.gonggugonggu.member;
+package com.gonggugonggu.member.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;

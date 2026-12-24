@@ -1,8 +1,9 @@
-package com.gonggugonggu.auth;
+package com.gonggugonggu.auth.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.gonggugonggu.member.Member;
-import com.gonggugonggu.member.MemberRepository;
+import com.gonggugonggu.auth.dto.ApiError;
+import com.gonggugonggu.member.domain.Member;
+import com.gonggugonggu.member.repository.MemberRepository;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

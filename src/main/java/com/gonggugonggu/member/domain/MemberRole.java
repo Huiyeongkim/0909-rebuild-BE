@@ -1,4 +1,4 @@
-package com.gonggugonggu.member;
+package com.gonggugonggu.member.domain;
 
 public enum MemberRole {
     MEMBER,

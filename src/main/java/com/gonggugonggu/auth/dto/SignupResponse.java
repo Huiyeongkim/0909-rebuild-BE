@@ -1,6 +1,6 @@
-package com.gonggugonggu.auth;
+package com.gonggugonggu.auth.dto;
 
-import com.gonggugonggu.member.Member;
+import com.gonggugonggu.member.domain.Member;
 
 public record SignupResponse(long id, String email, long signupPoints) {
     public static SignupResponse from(Member member) {

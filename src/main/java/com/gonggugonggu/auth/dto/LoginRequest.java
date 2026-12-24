@@ -1,4 +1,4 @@
-package com.gonggugonggu.auth;
+package com.gonggugonggu.auth.dto;
 
 import jakarta.validation.constraints.NotBlank;
 

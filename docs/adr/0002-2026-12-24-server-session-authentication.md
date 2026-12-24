@@ -4,7 +4,7 @@
 - 상태: ACCEPTED
 - 결정일: 2026-12-24
 - 관련 명세: [도메인 명세](../group-buy-domain.md), [API 명세](../group-buy-api.md)
-- 관련 구현: [인증 설정](../../src/main/java/com/gonggugonggu/auth/SecurityConfig.java), [인증 API](../../src/main/java/com/gonggugonggu/auth/AuthController.java)
+- 관련 구현: [인증 설정](../../src/main/java/com/gonggugonggu/auth/config/SecurityConfig.java), [인증 API](../../src/main/java/com/gonggugonggu/auth/controller/AuthController.java)
 - 대체 관계: 없음
 
 ## 맥락

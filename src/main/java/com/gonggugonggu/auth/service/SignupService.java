@@ -1,9 +1,11 @@
-package com.gonggugonggu.auth;
+package com.gonggugonggu.auth.service;
 
-import com.gonggugonggu.member.Member;
-import com.gonggugonggu.member.MemberRepository;
-import com.gonggugonggu.point.PointTransaction;
-import com.gonggugonggu.point.PointTransactionRepository;
+import com.gonggugonggu.auth.exception.DuplicateEmailException;
+import com.gonggugonggu.auth.exception.InvalidPasswordException;
+import com.gonggugonggu.member.domain.Member;
+import com.gonggugonggu.member.repository.MemberRepository;
+import com.gonggugonggu.point.domain.PointTransaction;
+import com.gonggugonggu.point.repository.PointTransactionRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;

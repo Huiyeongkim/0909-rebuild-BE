@@ -1,5 +1,6 @@
-package com.gonggugonggu.member;
+package com.gonggugonggu.member.repository;
 
+import com.gonggugonggu.member.domain.Member;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.Optional;
