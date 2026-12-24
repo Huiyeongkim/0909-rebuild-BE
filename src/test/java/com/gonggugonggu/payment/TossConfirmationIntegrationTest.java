@@ -248,12 +248,16 @@ class TossConfirmationIntegrationTest {
         shipping.advance(pending.order().id(), afterEnd.plusSeconds(30));
         assertThat(orders.findById(pending.order().id()).orElseThrow().getShipmentStatus())
                 .isEqualTo(ShipmentStatus.IN_TRANSIT);
+        assertThat(members.findByEmail(pending.email()).orElseThrow().getPointBalance()).isEqualTo(2000);
         assertThat(checkout.getMine(pending.email(), pending.order().id()).cancellable()).isFalse();
         shipping.advance(pending.order().id(), afterEnd.plusSeconds(60));
         shipping.advance(pending.order().id(), afterEnd.plusSeconds(61));
         OrderResponse delivered = checkout.getMine(pending.email(), pending.order().id());
         assertThat(delivered.shipmentStatus()).isEqualTo(ShipmentStatus.DELIVERED);
         assertThat(delivered.nextShipmentTransitionAt()).isNull();
+        assertThat(members.findByEmail(pending.email()).orElseThrow().getPointBalance()).isEqualTo(2090);
+        assertThat(jdbc.queryForObject("SELECT amount FROM point_transactions WHERE event_key = ?",
+                Long.class, "purchase-reward:" + pending.order().id())).isEqualTo(90);
     }
 
     @Test
@@ -273,6 +277,8 @@ class TossConfirmationIntegrationTest {
                 .isEqualTo(ShipmentStatus.CANCELLED);
         assertThat(orders.findById(pending.order().id()).orElseThrow().getStatus())
                 .isEqualTo(OrderStatus.CANCELLED);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions WHERE event_key = ?",
+                Long.class, "purchase-reward:" + pending.order().id())).isZero();
     }
 
     @Test
@@ -291,6 +297,25 @@ class TossConfirmationIntegrationTest {
         shipmentScheduler.advanceDueShipments();
         assertThat(orders.findById(pending.order().id()).orElseThrow().getShipmentStatus())
                 .isEqualTo(ShipmentStatus.DELIVERED);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions WHERE event_key = ?",
+                Long.class, "purchase-reward:" + pending.order().id())).isEqualTo(1);
+    }
+
+    @Test
+    void pointOnlyPurchaseDoesNotReceivePurchaseReward() {
+        Pending pending = pending(3000, 1, 3000);
+        assertThat(pending.order().status()).isEqualTo(OrderStatus.PAID);
+        Instant afterEnd = Instant.now().plusSeconds(3601);
+        closing.process(pending.groupBuyId(), afterEnd);
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(30));
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(60));
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(61));
+
+        assertThat(orders.findById(pending.order().id()).orElseThrow().getShipmentStatus())
+                .isEqualTo(ShipmentStatus.DELIVERED);
+        assertThat(members.findByEmail(pending.email()).orElseThrow().getPointBalance()).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions WHERE event_key = ?",
+                Long.class, "purchase-reward:" + pending.order().id())).isZero();
     }
 
     private Pending pending(long pointAmount) {
@@ -298,6 +323,10 @@ class TossConfirmationIntegrationTest {
     }
 
     private Pending pending(long pointAmount, int targetQuantity) {
+        return pending(pointAmount, targetQuantity, 10000);
+    }
+
+    private Pending pending(long pointAmount, int targetQuantity, long unitPrice) {
         String email = "toss-" + UUID.randomUUID() + "@example.com";
         Member member = Member.register(email, "test-hash");
         member = members.saveAndFlush(member);
@@ -308,7 +337,7 @@ class TossConfirmationIntegrationTest {
         operator.approveOperator();
         members.saveAndFlush(operator);
         Product product = products.saveAndFlush(Product.create(operator, "컵", "설명", "생활"));
-        GroupBuy groupBuy = GroupBuy.draft(product, "컵 공동구매", 10000, targetQuantity, 2,
+        GroupBuy groupBuy = GroupBuy.draft(product, "컵 공동구매", unitPrice, targetQuantity, 2,
                 Instant.now().minusSeconds(60), Instant.now().plusSeconds(3600));
         groupBuy.open(Instant.now(), true);
         groupBuy = groupBuys.saveAndFlush(groupBuy);
