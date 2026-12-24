@@ -80,6 +80,9 @@ public class Order extends BaseEntity {
     @Column(name = "payment_expires_at", nullable = false)
     private Instant paymentExpiresAt;
 
+    @Column(name = "payment_key", length = 200, unique = true)
+    private String paymentKey;
+
     @Column(name = "recipient_name", nullable = false, length = 100)
     private String recipientName;
 
@@ -131,6 +134,14 @@ public class Order extends BaseEntity {
         }
         status = OrderStatus.PAID;
         paymentStatus = PaymentStatus.PAID;
+    }
+
+    public void markPaidWithToss(String paymentKey) {
+        if (tossAmount <= 0 || paymentKey == null || paymentKey.isBlank() || paymentKey.length() > 200) {
+            throw new IllegalArgumentException("Toss 결제 키가 올바르지 않습니다.");
+        }
+        markPaid();
+        this.paymentKey = paymentKey;
     }
 
     public void markExpired() {
