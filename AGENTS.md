@@ -41,4 +41,4 @@
 
 - JDK 21에서 `./gradlew check`로 빌드와 테스트를 검증한다.
 - DB 연동 검증은 `.env`를 구성하고 `docker compose up -d --wait db` 후 `./gradlew bootRun`으로 실행하여 `/actuator/health`를 확인한다.
-- DB 스키마 자동 변경은 허용하지 않는다. 현재 설정은 Hibernate `validate`이며, 테이블이 필요한 기능을 만들 때 명시적인 스키마 변경 방식을 결정한다.
+- Hibernate의 스키마 자동 생성·변경은 허용하지 않는다. 스키마 변경은 `src/main/resources/db/migration/`의 Flyway 버전 SQL로 관리하고, Hibernate는 `validate`를 유지한다. 첫 테이블을 구현할 때 `V1__...sql`을 추가한다. 적용된 마이그레이션은 수정하지 않고 새 버전으로 변경한다.
