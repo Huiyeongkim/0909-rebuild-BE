@@ -12,6 +12,7 @@
 - Docker Compose (로컬 MySQL을 사용할 때)
 
 백엔드와 MySQL을 Docker Compose로 실행하는 방법은 [Docker 실행 안내](deploy/README.md)를 참고한다.
+AWS EC2 자동 배포 준비와 복구 방법은 [EC2 배포 안내](deploy/README-ec2.md)를 참고한다.
 
 ## 로컬 실행
 
