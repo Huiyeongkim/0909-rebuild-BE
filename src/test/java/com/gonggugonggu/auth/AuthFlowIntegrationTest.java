@@ -128,6 +128,11 @@ class AuthFlowIntegrationTest {
                         .content(json.writeValueAsString(Map.of("email", "invalid", "password", "short"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+        mvc.perform(post("/auth/login").session(client.session()).header("X-CSRF-TOKEN", client.token())
+                        .contentType("application/json").content("{"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
     }
 
     private void signup(Client client, String email) throws Exception {

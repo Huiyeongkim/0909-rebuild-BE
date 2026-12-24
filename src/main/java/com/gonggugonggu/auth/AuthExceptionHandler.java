@@ -2,6 +2,7 @@ package com.gonggugonggu.auth;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -15,7 +16,8 @@ public class AuthExceptionHandler {
                 .body(new ApiError("EMAIL_ALREADY_EXISTS", "이미 가입된 이메일입니다."));
     }
 
-    @ExceptionHandler({InvalidPasswordException.class, MethodArgumentNotValidException.class})
+    @ExceptionHandler({InvalidPasswordException.class, MethodArgumentNotValidException.class,
+            HttpMessageNotReadableException.class})
     ResponseEntity<ApiError> invalidRequest() {
         return ResponseEntity.badRequest()
                 .body(new ApiError("INVALID_REQUEST", "요청 값이 올바르지 않습니다."));
