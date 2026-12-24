@@ -22,3 +22,4 @@ ADR은 이 서비스의 중요한 설계 선택과 그 이유를 코드와 함�
 | [ADR-0005](0005-2026-12-24-toss-test-payment-confirmation.md) | 2026-12-24 | ACCEPTED | Toss 테스트 결제를 서버에서 확인하고 복구 |
 | [ADR-0006](0006-2026-12-24-order-cancellation-recovery.md) | 2026-12-24 | ACCEPTED | 주문 취소 접수와 결제 복원을 분리해 복구 |
 | [ADR-0007](0007-2026-12-24-group-buy-close-settlement.md) | 2026-12-24 | ACCEPTED | 결제 대기 주문 정리 후 공동구매 성립 판정 |
+| [ADR-0008](0008-2026-12-24-virtual-shipping-reward.md) | 2026-12-24 | ACCEPTED | 가상 배송 상태 저장과 Toss 결제액 기준 구매 적립 |
