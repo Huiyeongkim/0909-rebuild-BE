@@ -11,6 +11,8 @@
 - JDK 21
 - Docker Compose (로컬 MySQL을 사용할 때)
 
+백엔드와 MySQL을 Docker Compose로 실행하는 방법은 [Docker 실행 안내](deploy/README.md)를 참고한다.
+
 ## 로컬 실행
 
 1. `.env.example`을 `.env`로 복사하고 `DB_PASSWORD`, `DB_ROOT_PASSWORD`를 서로 다른 로컬 비밀번호로 바꾼다. Toss 테스트 결제를 검증할 때만 `TOSS_SECRET_KEY`에 `test_sk_`로 시작하는 API 개별 연동 시크릿 키를 넣는다.
