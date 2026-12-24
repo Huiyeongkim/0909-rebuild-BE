@@ -11,9 +11,14 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "point_transactions")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class PointTransaction extends BaseEntity {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -31,9 +36,6 @@ public class PointTransaction extends BaseEntity {
 
     @Column(nullable = false)
     private long amount;
-
-    protected PointTransaction() {
-    }
 
     private PointTransaction(Member member, String eventKey, String type, long amount) {
         this.member = member;

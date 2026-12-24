@@ -9,9 +9,14 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "members")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Member extends BaseEntity {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -30,9 +35,6 @@ public class Member extends BaseEntity {
     @Column(name = "point_balance", nullable = false)
     private long pointBalance;
 
-    protected Member() {
-    }
-
     private Member(String email, String passwordHash) {
         this.email = email;
         this.passwordHash = passwordHash;
@@ -48,25 +50,5 @@ public class Member extends BaseEntity {
             throw new IllegalStateException("가입 포인트는 한 번만 지급할 수 있습니다.");
         }
         pointBalance = Math.addExact(pointBalance, amount);
-    }
-
-    public Long getId() {
-        return id;
-    }
-
-    public String getEmail() {
-        return email;
-    }
-
-    public String getPasswordHash() {
-        return passwordHash;
-    }
-
-    public MemberRole getRole() {
-        return role;
-    }
-
-    public long getPointBalance() {
-        return pointBalance;
     }
 }
