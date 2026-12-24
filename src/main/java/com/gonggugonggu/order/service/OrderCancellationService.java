@@ -82,7 +82,7 @@ public class OrderCancellationService {
             throw new IllegalStateException("취소 가능한 주문이 아닙니다.");
         }
         groupBuy.cancelPaidQuantity(order.getQuantity());
-        order.requestCancellation();
+        order.requestCancellation(Instant.now());
         if (groupBuy.getStatus() == GroupBuyStatus.SUCCEEDED) order.cancelRequestedShipment();
         if (order.getTossAmount() == 0) {
             Member member = members.findWithLockByEmail(email).orElseThrow();
@@ -128,7 +128,7 @@ public class OrderCancellationService {
         Order order = orders.findWithLockById(orderId).orElseThrow();
         if (groupBuy.getStatus() != GroupBuyStatus.FAILED || order.getStatus() != OrderStatus.PAID) return;
         groupBuy.cancelPaidQuantity(order.getQuantity());
-        order.requestCancellation();
+        order.requestCancellation(Instant.now());
         if (order.getTossAmount() == 0) {
             Member member = members.findWithLockByEmail(order.getMember().getEmail()).orElseThrow();
             complete(order, member);

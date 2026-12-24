@@ -26,3 +26,4 @@ ADR은 이 서비스의 중요한 설계 선택과 그 이유를 코드와 함�
 | [ADR-0009](0009-2026-12-24-operator-reapplication-history.md) | 2026-12-24 | ACCEPTED | 운영자 신청 반려 후 새 신청을 이력으로 보존 |
 | [ADR-0010](0010-2026-12-24-order-return-refund.md) | 2026-12-24 | ACCEPTED | 가상 배송 주문의 반품 심사와 전액 환불 |
 | [ADR-0011](0011-2026-12-24-indefinite-points.md) | 2026-12-24 | ACCEPTED | 첫 버전 포인트를 유효기간 없이 유지 |
+| [ADR-0012](0012-2026-12-24-order-recovery-scheduling.md) | 2026-12-24 | ACCEPTED | 결제 만료·취소 복구 시도 간격과 미해결 건 조회 |

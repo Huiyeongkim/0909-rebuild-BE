@@ -84,6 +84,18 @@ public class Order extends BaseEntity {
     @Column(name = "payment_key", length = 200, unique = true)
     private String paymentKey;
 
+    @Column(name = "recovery_attempts", nullable = false)
+    private int recoveryAttempts;
+
+    @Column(name = "recovery_started_at")
+    private Instant recoveryStartedAt;
+
+    @Column(name = "next_recovery_attempt_at")
+    private Instant nextRecoveryAttemptAt;
+
+    @Column(name = "recovery_error_code", length = 32)
+    private String recoveryErrorCode;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "shipment_status", length = 24)
     private ShipmentStatus shipmentStatus;
@@ -139,6 +151,8 @@ public class Order extends BaseEntity {
         this.status = OrderStatus.PAYMENT_PENDING;
         this.paymentStatus = PaymentStatus.PENDING;
         this.paymentExpiresAt = now.plusSeconds(600);
+        this.recoveryStartedAt = now;
+        this.nextRecoveryAttemptAt = paymentExpiresAt;
         this.recipientName = address.getRecipientName();
         this.phone = address.getPhone();
         this.postalCode = address.getPostalCode();
@@ -158,6 +172,7 @@ public class Order extends BaseEntity {
         }
         status = OrderStatus.PAID;
         paymentStatus = PaymentStatus.PAID;
+        clearRecovery();
     }
 
     public void markPaidWithToss(String paymentKey) {
@@ -174,6 +189,7 @@ public class Order extends BaseEntity {
         }
         status = OrderStatus.EXPIRED;
         paymentStatus = PaymentStatus.EXPIRED;
+        clearRecovery();
     }
 
     public void cancelPending() {
@@ -182,14 +198,16 @@ public class Order extends BaseEntity {
         }
         status = OrderStatus.CANCELLED;
         paymentStatus = PaymentStatus.CANCELLED;
+        clearRecovery();
     }
 
-    public void requestCancellation() {
+    public void requestCancellation(Instant now) {
         if (status != OrderStatus.PAID || paymentStatus != PaymentStatus.PAID) {
             throw new IllegalStateException("결제 완료 주문이 아닙니다.");
         }
         status = OrderStatus.CANCEL_REQUESTED;
         paymentStatus = PaymentStatus.CANCEL_PENDING;
+        scheduleRecovery(now);
     }
 
     public void completeCancellation() {
@@ -198,6 +216,7 @@ public class Order extends BaseEntity {
         }
         status = OrderStatus.CANCELLED;
         paymentStatus = PaymentStatus.CANCELLED;
+        clearRecovery();
         if (returnStatus == OrderReturnStatus.REFUND_PENDING) {
             returnStatus = OrderReturnStatus.REFUNDED;
             shipmentStatus = ShipmentStatus.RETURNED;
@@ -227,7 +246,7 @@ public class Order extends BaseEntity {
         returnStatus = OrderReturnStatus.REJECTED;
     }
 
-    public void approveReturn() {
+    public void approveReturn(Instant now) {
         if (returnStatus != OrderReturnStatus.REQUESTED || status != OrderStatus.PAID
                 || paymentStatus != PaymentStatus.PAID) {
             throw new IllegalStateException("심사 대기 중인 결제 주문이 아닙니다.");
@@ -235,7 +254,30 @@ public class Order extends BaseEntity {
         returnStatus = OrderReturnStatus.REFUND_PENDING;
         status = OrderStatus.CANCEL_REQUESTED;
         paymentStatus = PaymentStatus.CANCEL_PENDING;
+        scheduleRecovery(now);
         nextShipmentTransitionAt = null;
+    }
+
+    public void recordRecoveryFailure(Instant now, String errorCode) {
+        if (status != OrderStatus.PAYMENT_PENDING && status != OrderStatus.CANCEL_REQUESTED) return;
+        recoveryAttempts = Math.min(recoveryAttempts + 1, 30);
+        long delaySeconds = Math.min(1800L, 30L << Math.min(recoveryAttempts - 1, 6));
+        nextRecoveryAttemptAt = now.plusSeconds(delaySeconds);
+        recoveryErrorCode = errorCode;
+    }
+
+    private void scheduleRecovery(Instant now) {
+        recoveryAttempts = 0;
+        recoveryErrorCode = null;
+        recoveryStartedAt = now;
+        nextRecoveryAttemptAt = now;
+    }
+
+    private void clearRecovery() {
+        recoveryAttempts = 0;
+        recoveryErrorCode = null;
+        recoveryStartedAt = null;
+        nextRecoveryAttemptAt = null;
     }
 
     private String normalizeReason(String reason) {

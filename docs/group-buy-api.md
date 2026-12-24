@@ -95,6 +95,10 @@
 
 모집 종료 후 주기 작업이 `OPEN → CLOSING`으로 바꾸어 신규 주문을 막고 기존 결제 시도는 `주문 생성 시각 + 10분`까지 정리한다. 결제 대기 주문이 모두 승인 또는 만료되면 당시 결제 완료 수량을 `finalPaidQuantity`에 보존하고 `SUCCEEDED` 또는 `FAILED`로 한 번만 판정한다. 실패한 공동구매의 결제 완료 주문은 기존 취소 재시도 흐름에 접수한다. 가상 배송은 성공 시 `REQUESTED`로 시작해 30초 뒤 `IN_TRANSIT`, 다시 30초 뒤 `DELIVERED`가 된다. 배송 완료 시 구매 포인트를 한 번만 적립한다. 운영자 수동 마감 API는 운영 정책이 정해질 때 추가한다.
 
+## 관리자 결제 복구 조회
+
+`GET /admin/order-recovery?page=0&size=20`은 관리자만 호출할 수 있다. 취소·환불 처리 중인 `CANCEL_REQUESTED` 주문과 결제 시도 만료 시각이 지난 `PAYMENT_PENDING` 주문을 복구 시작 시각 순으로 페이지 조회한다. `page`는 0 이상, `size`는 1~50이며 잘못된 값은 `400`, 관리자 외 접근은 `403`이다. 각 항목은 `orderId`, `groupBuyId`, `status`, `returnStatus`, `paymentExpiresAt`, `recoveryStartedAt`, `recoveryAttempts`, `nextRecoveryAttemptAt`, `recoveryErrorCode`, `reviewRequired`를 반환한다. 10회 이상 실패하거나 1시간 이상 복구 중이면 `reviewRequired=true`다. 구매자 정보·배송지·결제 키·원격 오류 본문은 포함하지 않는다. 조회는 자동 재시도 상태를 변경하지 않는다.
+
 ## 결제 연동 경계
 
 - 자체 포인트: 가입 시 1회 적립, 배송 완료된 구매에 1회 적립을 기록한다. 적립·복원된 포인트에는 유효기간과 자동 소멸이 없다. 결제에 사용할 포인트는 주문 생성 시 확보하고, Toss 성공 시 차감을 확정한다. 취소·실패 시 확보 해제 또는 사용분 복원을 별도 이력으로 기록한다. 동일 주문의 변동은 중복 적용하지 않는다.
