@@ -36,6 +36,7 @@
 | --- | --- | --- |
 | `GET /group-buys` | 공동구매 목록·검색 | 공개된 공동구매만 반환; 선택 필터 `q`(제목 키워드), `status`; 페이지 조회 |
 | `GET /group-buys/{groupBuyId}` | 상세·모집 현황 조회 | 목표·최대·현재 결제 완료 수량과 마감 시각 표시 |
+| `GET /group-buys/{groupBuyId}/images/{imageId}` | 공개 공동구매 이미지 조회 | 초안은 비공개, 연결 상품의 이미지만 조회 |
 | `POST /group-buys/{groupBuyId}/orders` | 수량·사용 포인트·배송지 선택 및 주문 생성 | `OPEN` 상태에서만 허용; 고객별 참여 제한 없음; 최대 판매 수량 안에서 10분간 임시 확보; 본인 배송지만 선택; 중복 요청 방지 키 필요. 서버가 총액과 Toss 결제액을 계산하고 포인트를 확보. Toss 결제액이 0이면 즉시 완료 |
 | `POST /orders/{orderId}/toss-confirmation` | Toss 인증 결과 승인 | 주문 소유자·저장 주문번호·Toss 결제액·10분 만료 여부 검증 후 서버가 Toss 승인 API 호출. 승인 성공 시 확보한 포인트를 차감 확정하고 주문 결제 완료 처리 |
 | `GET /me/orders` | 내 주문 목록 조회 | 본인 주문만 최신순·페이지 조회; 주문·결제·가상 배송 상태와 상품 이름·대표 이미지 표시 |
@@ -51,12 +52,14 @@
 | `POST /operator/products` | 내 상품 등록 | 승인된 운영자만 가능; 이름·설명·카테고리 입력 |
 | `GET /operator/products` | 내 상품 목록 조회 | 등록 운영자 본인 상품만 반환 |
 | `GET /operator/products/{productId}` | 내 상품 상세 조회 | 등록 운영자만 조회 |
-| `PATCH /operator/products/{productId}` | 내 상품 수정 | 등록 운영자만 수정; 진행 중인 공동구매에 연결된 상품 수정 정책은 후속 결정 |
+| `PATCH /operator/products/{productId}` | 내 상품 수정 | 등록 운영자만 수정; 한 번이라도 공개된 공동구매에 연결되면 수정 불가 |
 | `POST /operator/products/{productId}/images` | 상품 이미지 추가 | 등록 운영자만 가능; 대표 이미지와 상세 이미지 구분; 바이너리는 DB에 저장하고 응답은 이미지 ID 반환 |
 | `GET /operator/products/{productId}/images/{imageId}` | 내 상품 이미지 조회 | 등록 운영자만 가능; 바이너리와 실제 MIME 유형 반환 |
 | `DELETE /operator/products/{productId}/images/{imageId}` | 상품 이미지 삭제 | 등록 운영자만 가능; 공개 상품의 대표 이미지 유지 |
 | `POST /operator/group-buys` | 공동구매 초안 생성 | 승인된 운영자의 본인 상품만 연결; 목표 수량·최대 판매 수량·가격·모집 기간 검증; 공개 전 대표 이미지 필요 |
-| `PATCH /operator/group-buys/{groupBuyId}` | 내 초안 수정 | 등록 운영자만 가능; 공개 후 가격·수량·마감 시각의 수정 정책은 별도 결정 |
+| `GET /operator/group-buys` | 내 공동구매 목록 | 초안과 공개 공동구매 모두 본인 것만 반환 |
+| `GET /operator/group-buys/{groupBuyId}` | 내 공동구매 상세 | 등록 운영자만 조회 |
+| `PATCH /operator/group-buys/{groupBuyId}` | 내 초안 수정 | 등록 운영자만 가능; `DRAFT` 상태에서만 수정 |
 | `POST /operator/group-buys/{groupBuyId}/open` | 내 공동구매 모집 시작 | 등록 운영자만 가능; `DRAFT`에서만 허용 |
 | `GET /operator/group-buys/{groupBuyId}/orders` | 내 공동구매 주문 목록·검색 | 등록 운영자만 가능; 선택 필터 `orderId`, `status`; 페이지 조회; 처리 실패 건 식별 |
 | `GET /operator/notifications` | 내 운영 알림 목록 조회 | 결제 완료와 목표 수량 도달 알림 반환; 최신순·페이지 조회; 응답에 읽지 않은 알림 수 포함 |
@@ -64,7 +67,9 @@
 
 첫 상품 API는 운영자 본인 상품만 다룬다. `POST /operator/products`는 `name`, `description`, `category` JSON을 받아 `201`을 반환한다. 이름은 120자, 설명은 2,000자, 카테고리는 60자 이하의 공백 아닌 문자열이다. `GET /operator/products`는 본인 상품 배열을 최신순으로 반환하고, `GET /operator/products/{productId}`는 상세를 반환한다. `PATCH`는 제공한 필드만 수정하며 수정할 항목이 없거나 잘못된 값은 `400`이다. 다른 운영자의 상품과 없는 상품은 `404`다.
 
-이미지 추가는 `multipart/form-data`의 `file`과 `kind=THUMBNAIL|DETAIL`을 받는다. 파일당 최대 5MB이며 파일 내용의 형식 표식으로 JPEG·PNG·WebP만 허용한다. 대표 이미지는 상품당 하나이고 중복 추가는 `409`다. 성공 시 `201`과 이미지 `id`, `productId`, `kind`, `mimeType`, `sizeBytes`, `url`을 반환한다. 상품 응답의 `thumbnailUrl`과 `detailImageUrls`는 운영자 전용 이미지 조회 경로이며, 이미지 조회·삭제는 해당 상품 소유자만 가능하다. 파일 크기 초과는 `413`, 잘못된 형식은 `400`, 없는 이미지는 `404`다. 첫 버전에는 고객 공개 이미지 경로가 없으며 공동구매 공개 시 접근 규칙을 추가한다.
+이미지 추가는 `multipart/form-data`의 `file`과 `kind=THUMBNAIL|DETAIL`을 받는다. 파일당 최대 5MB이며 파일 내용의 형식 표식으로 JPEG·PNG·WebP만 허용한다. 대표 이미지는 상품당 하나이고 중복 추가는 `409`다. 성공 시 `201`과 이미지 `id`, `productId`, `kind`, `mimeType`, `sizeBytes`, `url`을 반환한다. 상품 응답의 `thumbnailUrl`과 `detailImageUrls`는 운영자 전용 이미지 조회 경로이며, 이미지 조회·삭제는 해당 상품 소유자만 가능하다. 파일 크기 초과는 `413`, 잘못된 형식은 `400`, 없는 이미지는 `404`다. 공개 공동구매 응답의 이미지 경로는 `/group-buys/{groupBuyId}/images/{imageId}`이며 로그인 없이 조회할 수 있다. 한 번 공개된 공동구매에 연결된 상품은 정보·이미지를 변경할 수 없다.
+
+`POST /operator/group-buys`는 `productId`, `title`, `unitPrice`, `targetQuantity`, `maxQuantity`, `startsAt`, `endsAt`을 받고 `DRAFT`를 반환한다. 제목은 120자 이하, 가격은 양수, 수량은 `1 <= targetQuantity <= maxQuantity`, 기간은 `startsAt < endsAt`이다. `PATCH`는 초안의 제공 필드만 수정하며 상품 변경은 허용하지 않는다. `POST .../open`은 대표 이미지가 있고 현재 시각이 모집 기간 안일 때 `OPEN`으로 바꾼다. 공개 후 수정·중복 공개는 `409`다. 고객 목록은 `DRAFT`를 제외하고 `q` 제목 키워드와 `status`, `page`(0부터), `size`(1~50, 기본 20)를 지원하는 페이지 응답이다. `DRAFT` 상태 검색은 `400`이다.
 
 마감 시 신규 주문을 막고 기존 결제 시도는 `주문 생성 시각 + 10분`까지 `CLOSING`에서 정리한다. 공동구매 성공 수량은 확정 시점의 값을 보존한다. 가상 배송은 성공 시 `REQUESTED`로 시작해 30초 뒤 `IN_TRANSIT`, 다시 30초 뒤 `DELIVERED`가 된다. 배송 완료 시 구매 포인트를 한 번만 적립한다. 운영자 수동 마감 API는 운영 정책이 정해질 때 추가한다.
 
@@ -140,5 +145,5 @@
 - 운영자 신청 반려·재신청 정책.
 - 구매 적립률, 포인트 유효기간.
 - 배송 중·완료 후 반품·환불 요청 정책.
-- 공개 중 상품 수정 정책, 배송지 보존 기간.
+- 배송지 보존 기간.
 - 응답 스키마, 페이지네이션, 오류 코드와 HTTP 상태 코드.
