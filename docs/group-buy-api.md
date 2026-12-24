@@ -81,7 +81,7 @@
 
 `POST /operator/group-buys`는 `productId`, `title`, `unitPrice`, `targetQuantity`, `maxQuantity`, `startsAt`, `endsAt`을 받고 `DRAFT`를 반환한다. 제목은 120자 이하, 가격은 양수, 수량은 `1 <= targetQuantity <= maxQuantity`, 기간은 `startsAt < endsAt`이다. `PATCH`는 초안의 제공 필드만 수정하며 상품 변경은 허용하지 않는다. `POST .../open`은 대표 이미지가 있고 현재 시각이 모집 기간 안일 때 `OPEN`으로 바꾼다. 공개 후 수정·중복 공개는 `409`다. 고객 목록은 `DRAFT`를 제외하고 `q` 제목 키워드와 `status`, `page`(0부터), `size`(1~50, 기본 20)를 지원하는 페이지 응답이다. `DRAFT` 상태 검색은 `400`이다.
 
-마감 시 신규 주문을 막고 기존 결제 시도는 `주문 생성 시각 + 10분`까지 `CLOSING`에서 정리한다. 공동구매 성공 수량은 확정 시점의 값을 보존한다. 가상 배송은 성공 시 `REQUESTED`로 시작해 30초 뒤 `IN_TRANSIT`, 다시 30초 뒤 `DELIVERED`가 된다. 배송 완료 시 구매 포인트를 한 번만 적립한다. 운영자 수동 마감 API는 운영 정책이 정해질 때 추가한다.
+모집 종료 후 주기 작업이 `OPEN → CLOSING`으로 바꾸어 신규 주문을 막고 기존 결제 시도는 `주문 생성 시각 + 10분`까지 정리한다. 결제 대기 주문이 모두 승인 또는 만료되면 당시 결제 완료 수량을 `finalPaidQuantity`에 보존하고 `SUCCEEDED` 또는 `FAILED`로 한 번만 판정한다. 실패한 공동구매의 결제 완료 주문은 기존 취소 재시도 흐름에 접수한다. 가상 배송은 성공 시 `REQUESTED`로 시작해 30초 뒤 `IN_TRANSIT`, 다시 30초 뒤 `DELIVERED`가 된다. 배송 완료 시 구매 포인트를 한 번만 적립한다. 운영자 수동 마감 API는 운영 정책이 정해질 때 추가한다.
 
 ## 결제 연동 경계
 
