@@ -1,6 +1,6 @@
 # 공구공구 백엔드
 
-공동구매 서비스의 Spring Boot 백엔드 프로젝트다. 현재는 MySQL, Flyway, 이메일 회원가입과 세션 로그인·로그아웃, 운영자 자격 신청·관리자 승인을 제공한다. 기능 명세는 [도메인](docs/group-buy-domain.md), [API](docs/group-buy-api.md) 문서를 참고한다. 설계 결정은 [ADR](docs/adr/README.md)에 기록한다.
+공동구매 서비스의 Spring Boot 백엔드 프로젝트다. 현재는 MySQL, Flyway, 이메일 회원가입과 세션 로그인·로그아웃, 운영자 자격 신청·관리자 승인, 운영자 상품·이미지 관리를 제공한다. 기능 명세는 [도메인](docs/group-buy-domain.md), [API](docs/group-buy-api.md) 문서를 참고한다. 설계 결정은 [ADR](docs/adr/README.md)에 기록한다.
 
 ## 개발 에이전트 작업 규칙
 
@@ -44,7 +44,7 @@ set +a
 
 ## DB 스키마 변경
 
-Flyway가 애플리케이션 시작 시 `src/main/resources/db/migration/`의 버전 SQL을 순서대로 적용한다. `V1`은 회원과 가입 포인트 이력 테이블을 생성한다. `V2`는 기존 행의 생성 시각으로 수정 시각을 채우고 두 테이블에 `updated_at`을 추가한다. `V3`는 운영자 신청 테이블을 생성한다. 모든 JPA 엔티티는 공통 `BaseEntity`를 상속하고 Hibernate의 생성·수정 시각 애노테이션을 사용한다.
+Flyway가 애플리케이션 시작 시 `src/main/resources/db/migration/`의 버전 SQL을 순서대로 적용한다. `V1`은 회원과 가입 포인트 이력 테이블을 생성한다. `V2`는 기존 행의 생성 시각으로 수정 시각을 채우고 두 테이블에 `updated_at`을 추가한다. `V3`는 운영자 신청 테이블, `V4`는 상품·이미지 테이블을 생성한다. 모든 JPA 엔티티는 공통 `BaseEntity`를 상속하고 Hibernate의 생성·수정 시각 애노테이션을 사용한다.
 
 한 번 DB에 적용한 버전 SQL은 수정하지 않고, 변경이 필요하면 다음 버전 SQL을 추가한다. 새 SQL을 추가한 뒤에는 로컬 MySQL에서 애플리케이션을 시작해 적용 결과와 `/actuator/health`를 확인한다. 현재 CI는 MySQL Testcontainers 테스트로 `V1` 적용도 검증한다.
 
@@ -57,3 +57,7 @@ Flyway가 애플리케이션 시작 시 `src/main/resources/db/migration/`의 �
 ## 운영자 자격 신청과 승인
 
 로그인 회원은 `POST /operator-applications`로 한 번 신청하고 `GET /operator-applications/me`로 상태를 확인한다. 관리자는 `GET /admin/operator-applications`에서 신청 목록을 확인하고 `POST /admin/operator-applications/{applicationId}/approval`로 대기 중인 신청을 승인한다. 승인된 회원은 다시 로그인해야 새 `OPERATOR` 역할이 세션에 적용된다. 첫 버전에는 반려·재신청 기능이 없다.
+
+## 상품과 이미지
+
+승인된 운영자는 본인 상품을 등록·조회·수정하고 대표 이미지 1개와 상세 이미지를 DB에 저장한다. 이미지 업로드는 JPEG·PNG·WebP, 파일당 최대 5MB로 제한한다. 이미지 조회 경로는 현재 운영자 본인에게만 열려 있다. 공개 공동구매에 연결된 상품의 수정·이미지 삭제 정책은 공동구매 기능에서 정한다.
