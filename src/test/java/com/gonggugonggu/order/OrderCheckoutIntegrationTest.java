@@ -23,6 +23,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Instant;
+import java.sql.Timestamp;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -237,10 +238,19 @@ class OrderCheckoutIntegrationTest {
         mvc.perform(post("/orders/{id}/cancellation", orderId).session(buyer.session())
                         .header("X-CSRF-TOKEN", buyer.token()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.cancellationReason").value("CUSTOMER_REQUEST"))
+                .andExpect(jsonPath("$.cancellationRequestedAt").isNotEmpty())
+                .andExpect(jsonPath("$.cancellationCompletedAt").isNotEmpty())
+                .andExpect(jsonPath("$.refundPolicyId").value("FULL_REFUND_V1"))
+                .andExpect(jsonPath("$.refundPointAmount").value(3000))
+                .andExpect(jsonPath("$.refundTossAmount").value(0))
                 .andExpect(jsonPath("$.cancellable").value(false));
         mvc.perform(post("/orders/{id}/cancellation", orderId).session(buyer.session())
                         .header("X-CSRF-TOKEN", buyer.token()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.refundPolicyId").value("FULL_REFUND_V1"))
+                .andExpect(jsonPath("$.refundPointAmount").value(3000))
+                .andExpect(jsonPath("$.refundTossAmount").value(0));
         mvc.perform(get("/group-buys/{id}", groupBuyId))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.paidQuantity").value(0));
         mvc.perform(get("/me/points").session(buyer.session()))
@@ -264,7 +274,10 @@ class OrderCheckoutIntegrationTest {
                 .andExpect(status().isCreated()).andReturn());
         mvc.perform(post("/orders/{id}/cancellation", orderId).session(buyer.session())
                         .header("X-CSRF-TOKEN", buyer.token()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.refundPolicyId").value("NO_PAYMENT_V1"))
+                .andExpect(jsonPath("$.refundPointAmount").value(0))
+                .andExpect(jsonPath("$.refundTossAmount").value(0));
         mvc.perform(get("/me/points").session(buyer.session()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.reservedPoints").value(0));
         assertThat(jdbc.queryForObject("SELECT reserved_quantity FROM group_buys WHERE id = ?",
@@ -272,6 +285,78 @@ class OrderCheckoutIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions "
                 + "WHERE event_key = ?", Integer.class, "order-refund:" + orderId)).isZero();
         cancellation.retry(orderId);
+    }
+
+    @Test
+    void settlementCandidatesRequireOwnershipAndClosedReturnWindow() throws Exception {
+        Client operator = client(true);
+        Client otherOperator = client(true);
+        Client buyer = client(false);
+        long groupBuyId = openGroupBuy(operator, 1000);
+        long addressId = address(buyer);
+        long eligibleId = id(mvc.perform(post("/group-buys/{id}/orders", groupBuyId)
+                        .session(buyer.session()).header("X-CSRF-TOKEN", buyer.token())
+                        .header("X-Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("quantity", 1, "pointAmount", 1000,
+                                "addressId", addressId))))
+                .andExpect(status().isCreated()).andReturn());
+        long withinReturnWindowId = id(mvc.perform(post("/group-buys/{id}/orders", groupBuyId)
+                        .session(buyer.session()).header("X-CSRF-TOKEN", buyer.token())
+                        .header("X-Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("quantity", 1, "pointAmount", 1000,
+                                "addressId", addressId))))
+                .andExpect(status().isCreated()).andReturn());
+        jdbc.update("UPDATE group_buys SET status = 'SUCCEEDED' WHERE id = ?", groupBuyId);
+        jdbc.update("UPDATE orders SET shipment_status = 'DELIVERED', delivered_at = ? WHERE id = ?",
+                Timestamp.from(Instant.now().minusSeconds(15L * 24 * 60 * 60)), eligibleId);
+        jdbc.update("UPDATE orders SET shipment_status = 'DELIVERED', delivered_at = ? WHERE id = ?",
+                Timestamp.from(Instant.now().minusSeconds(13L * 24 * 60 * 60)), withinReturnWindowId);
+
+        String path = "/operator/group-buys/" + groupBuyId + "/orders/settlement-candidates";
+        mvc.perform(get(path).session(buyer.session())).andExpect(status().isForbidden());
+        mvc.perform(get(path).session(otherOperator.session())).andExpect(status().isNotFound());
+        mvc.perform(get(path).session(operator.session()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].orderId").value(eligibleId))
+                .andExpect(jsonPath("$.content[0].grossOrderAmount").value(1000))
+                .andExpect(jsonPath("$.content[0].pointAmount").value(1000))
+                .andExpect(jsonPath("$.content[0].tossAmount").value(0));
+        jdbc.update("UPDATE orders SET return_status = 'REQUESTED' WHERE id = ?", eligibleId);
+        mvc.perform(get(path).session(operator.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+    }
+
+    @Test
+    void approvedReturnRecordsFullRefundAfterCompletion() throws Exception {
+        Client operator = client(true);
+        Client buyer = client(false);
+        long groupBuyId = openGroupBuy(operator, 3000);
+        long orderId = id(mvc.perform(post("/group-buys/{id}/orders", groupBuyId)
+                        .session(buyer.session()).header("X-CSRF-TOKEN", buyer.token())
+                        .header("X-Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("quantity", 1, "pointAmount", 3000,
+                                "addressId", address(buyer)))))
+                .andExpect(status().isCreated()).andReturn());
+        jdbc.update("UPDATE group_buys SET status = 'SUCCEEDED' WHERE id = ?", groupBuyId);
+        jdbc.update("UPDATE orders SET shipment_status = 'IN_TRANSIT' WHERE id = ?", orderId);
+        mvc.perform(post("/orders/{id}/return", orderId).session(buyer.session())
+                        .header("X-CSRF-TOKEN", buyer.token()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"불량\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.returnStatus").value("REQUESTED"));
+        mvc.perform(post("/operator/group-buys/{groupBuyId}/orders/{orderId}/return/approval",
+                        groupBuyId, orderId).session(operator.session())
+                        .header("X-CSRF-TOKEN", operator.token()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.returnStatus").value("REFUNDED"))
+                .andExpect(jsonPath("$.cancellationReason").value("RETURN_APPROVED"))
+                .andExpect(jsonPath("$.cancellationRequestedAt").isNotEmpty())
+                .andExpect(jsonPath("$.cancellationCompletedAt").isNotEmpty())
+                .andExpect(jsonPath("$.refundPolicyId").value("FULL_REFUND_V1"))
+                .andExpect(jsonPath("$.refundPointAmount").value(3000));
     }
 
     @Test

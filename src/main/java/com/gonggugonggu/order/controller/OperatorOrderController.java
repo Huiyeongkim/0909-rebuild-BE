@@ -2,8 +2,10 @@ package com.gonggugonggu.order.controller;
 
 import com.gonggugonggu.order.domain.OrderStatus;
 import com.gonggugonggu.order.dto.OrderResponse;
+import com.gonggugonggu.order.dto.SettlementCandidateResponse;
 import com.gonggugonggu.order.dto.OrderReturnReasonRequest;
 import com.gonggugonggu.order.service.OrderReturnService;
+import com.gonggugonggu.order.service.SettlementCandidateService;
 import jakarta.validation.Valid;
 import com.gonggugonggu.order.service.OrderService;
 import org.springframework.data.domain.Page;
@@ -21,10 +23,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class OperatorOrderController {
     private final OrderService service;
     private final OrderReturnService returns;
+    private final SettlementCandidateService settlementCandidates;
 
-    public OperatorOrderController(OrderService service, OrderReturnService returns) {
+    public OperatorOrderController(OrderService service, OrderReturnService returns,
+                                   SettlementCandidateService settlementCandidates) {
         this.service = service;
         this.returns = returns;
+        this.settlementCandidates = settlementCandidates;
     }
 
     @GetMapping
@@ -34,6 +39,13 @@ public class OperatorOrderController {
                                     @RequestParam(defaultValue = "0") int page,
                                     @RequestParam(defaultValue = "20") int size) {
         return service.listOwned(authentication.getName(), groupBuyId, orderId, status, page, size);
+    }
+
+    @GetMapping("/settlement-candidates")
+    public Page<SettlementCandidateResponse> settlementCandidates(Authentication authentication,
+            @PathVariable Long groupBuyId, @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return settlementCandidates.list(authentication.getName(), groupBuyId, page, size);
     }
     @PostMapping("/{orderId}/return/approval")
     public OrderResponse approveReturn(Authentication authentication, @PathVariable Long groupBuyId,

@@ -44,6 +44,7 @@
 | `GET /me/orders` | 내 주문 목록 조회 | 본인 주문만 최신순·페이지 조회; 주문·결제·가상 배송 상태와 상품 이름·대표 이미지 표시 |
 | `GET /orders/{orderId}` | 내 주문·결제·취소·배송 상태 조회 | 주문 소유자만 조회; 배송이 시작된 주문은 가상 배송 상태와 다음 전환 예정 시각 반환 |
 | `POST /orders/{orderId}/cancellation` | 참여·주문 취소 | 모집 중 또는 성공 후 배송 `REQUESTED` 단계에서 접수; 수락 즉시 현재 결제 수량에서 제외; Toss 취소는 비동기로 완료 가능 |
+| `GET /operator/group-buys/{groupBuyId}/orders/settlement-candidates` | 정산 대상 후보 조회 | 해당 운영자만; 성공한 공동구매에서 배송 완료 후 14일이 지나고 환불 대기 중이 아닌 결제 완료 주문의 매출액 조회 |
 | `GET /me/points` | 사용 가능·확보 중 포인트 조회 | 본인 잔액만 조회 |
 | `GET /me/point-transactions` | 포인트 적립·사용·복원 이력 조회 | 본인 이력만 조회 |
 
@@ -53,7 +54,9 @@
 
 `POST /orders/{orderId}/toss-confirmation`은 브라우저 인증 뒤 받은 `paymentKey`, `tossOrderId`, `amount`를 받는다. 서버는 주문 소유자와 저장된 Toss 주문번호·금액을 먼저 대조하고 테스트용 API 개별 연동 시크릿 키로 승인한다. 승인 응답의 결제 키·주문번호·금액·`DONE` 상태를 다시 확인한 뒤 주문 수량과 확보 포인트를 확정한다. 동일한 승인 재시도는 중복 적립·차감하지 않는다. 승인 응답이 유실되면 Toss 주문번호 조회로 실제 결제 상태를 확인해 복구한다. 만료 처리도 원격 결제 상태를 먼저 확인한다. 테스트 키가 설정되지 않았거나 Toss 상태 조회가 일시 실패하면 `503`을 반환하고 결제 대기 주문을 보존한다. 테스트 키가 없어서 실제 승인 요청이 발생할 수 없는 로컬 환경에서는 만료 시 확보 자원을 해제한다.
 
-주문 응답의 `cancellable`은 현재 시각과 공동구매·주문·배송 상태를 반영한다. 모집 중 또는 성공 후 배송 `REQUESTED` 단계의 주문 취소 요청은 본인 주문에만 허용한다. 결제 대기 주문은 원격 상태 확인 후 확보 수량·포인트를 해제한다. 결제 완료 주문은 수락 시 현재 결제 수량에서 즉시 제외한다. 포인트 전액 결제는 바로 복원하고 `CANCELLED`가 된다. Toss 결제는 `CANCEL_REQUESTED`/`CANCEL_PENDING`으로 접수한 뒤 30초 간격으로 원격 전액 취소를 확인·재시도한다. 원격 취소가 확정되면 사용 포인트를 한 번 복원하고 `CANCELLED`가 된다. 성공 후 배송 `REQUESTED` 단계에서 취소하면 배송은 `CANCELLED`가 되며 더 진행되지 않는다. 반복 요청은 기존 상태를 반환한다. 취소 처리 중인 주문은 운영자 주문 검색에서 확인할 수 있다.
+주문 응답의 `cancellable`은 현재 시각과 공동구매·주문·배송 상태를 반영한다. 모집 중 또는 성공 후 배송 `REQUESTED` 단계의 주문 취소 요청은 본인 주문에만 허용한다. 결제 대기 주문은 원격 상태 확인 후 확보 수량·포인트를 해제한다. 결제 완료 주문은 수락 시 현재 결제 수량에서 즉시 제외한다. 포인트 전액 결제는 바로 복원하고 `CANCELLED`가 된다. Toss 결제는 `CANCEL_REQUESTED`/`CANCEL_PENDING`으로 접수한 뒤 30초 간격으로 원격 전액 취소를 확인·재시도한다. 원격 취소가 확정되면 사용 포인트를 한 번 복원하고 `CANCELLED`가 된다. 성공 후 배송 `REQUESTED` 단계에서 취소하면 배송은 `CANCELLED`가 되며 더 진행되지 않는다. 반복 요청은 기존 상태를 반환한다. 취소 처리 중인 주문은 운영자 주문 검색에서 확인할 수 있다. 주문 응답의 `cancellationReason`은 `CUSTOMER_REQUEST`, `GROUP_BUY_FAILED`, `RETURN_APPROVED` 중 하나이고, `cancellationRequestedAt`, `cancellationCompletedAt`, `refundPolicyId`, `refundPointAmount`, `refundTossAmount`를 함께 반환한다. 결제 대기 중 취소는 `NO_PAYMENT_V1`과 환불 예정액 0, 결제 완료 취소·반품은 `FULL_REFUND_V1`과 해당 주문의 사용 포인트·Toss 결제액을 기록한다. 완료 시각은 실제 원격 취소 확인 후 기록하며 기존 주문의 알 수 없는 이력은 `null`이다.
+
+정산 대상 후보 조회는 `page`(0부터), `size`(1~50, 기본 20)의 페이지 응답이다. 본인 공동구매가 아니면 `404`를 반환한다. `SUCCEEDED` 공동구매에서 주문이 `PAID`, 배송이 `DELIVERED`, 배송 완료 후 14일이 경과하고 반품 상태가 없거나 `REJECTED`인 주문만 표시한다. 각 항목은 `orderId`, `groupBuyId`, `deliveredAt`, `grossOrderAmount`, `pointAmount`, `tossAmount`를 포함한다. `grossOrderAmount`는 주문 총액이며 판매자 지급액이나 확정 정산액이 아니다. 이 조회는 지급·잔액·정산 확정 상태를 만들지 않는다.
 
 ### 반품·환불 API
 
