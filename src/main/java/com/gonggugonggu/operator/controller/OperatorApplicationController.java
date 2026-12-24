@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/operator-applications")
 public class OperatorApplicationController {
@@ -27,5 +29,10 @@ public class OperatorApplicationController {
     @GetMapping("/me")
     public OperatorApplicationResponse mine(Authentication authentication) {
         return service.mine(authentication.getName());
+    }
+
+    @GetMapping("/me/history")
+    public List<OperatorApplicationResponse> mineHistory(Authentication authentication) {
+        return service.mineHistory(authentication.getName());
     }
 }

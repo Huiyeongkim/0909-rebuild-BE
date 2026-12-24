@@ -17,7 +17,14 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.response.SecurityMockMvcResultMatchers.authenticated;
@@ -163,6 +170,120 @@ class OperatorApplicationIntegrationTest {
                 .andExpect(jsonPath("$.code").value("OPERATOR_APPLICATION_NOT_ALLOWED"));
         assertThat(jdbc.queryForObject("SELECT status FROM operator_applications WHERE id = ?",
                 String.class, applicationId)).isEqualTo("PENDING");
+    }
+
+    @Test
+    void rejectedMemberCanReapplyWhilePreviousDecisionRemains() throws Exception {
+        String applicantEmail = "reapply-" + UUID.randomUUID() + "@example.com";
+        Client applicant = signupAndLogin(applicantEmail);
+        MvcResult first = mvc.perform(post("/operator-applications").session(applicant.session())
+                        .header("X-CSRF-TOKEN", applicant.token()))
+                .andExpect(status().isCreated()).andReturn();
+        long firstId = json.readTree(first.getResponse().getContentAsString()).get("id").asLong();
+
+        String adminEmail = "admin-" + UUID.randomUUID() + "@example.com";
+        Client adminSignup = csrfClient();
+        signup(adminSignup, adminEmail);
+        jdbc.update("UPDATE members SET role = 'ADMIN' WHERE email = ?", adminEmail);
+        Client admin = login(adminSignup, adminEmail);
+
+        mvc.perform(post("/admin/operator-applications/{id}/rejection", firstId)
+                        .session(applicant.session()).header("X-CSRF-TOKEN", applicant.token())
+                        .contentType("application/json").content("{\"reason\":\"정보 보완 필요\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/admin/operator-applications/{id}/rejection", firstId)
+                        .session(admin.session()).header("X-CSRF-TOKEN", admin.token())
+                        .contentType("application/json").content("{\"reason\":\" \"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/admin/operator-applications/{id}/rejection", firstId)
+                        .session(admin.session()).header("X-CSRF-TOKEN", admin.token())
+                        .contentType("application/json").content(json.writeValueAsString(Map.of("reason", "x".repeat(501)))))
+                .andExpect(status().isBadRequest());
+
+        mvc.perform(post("/admin/operator-applications/{id}/rejection", firstId)
+                        .session(admin.session()).header("X-CSRF-TOKEN", admin.token())
+                        .contentType("application/json").content("{\"reason\":\"  정보 보완 필요  \"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("REJECTED"))
+                .andExpect(jsonPath("$.rejectionReason").value("정보 보완 필요"));
+        mvc.perform(post("/admin/operator-applications/{id}/rejection", firstId)
+                        .session(admin.session()).header("X-CSRF-TOKEN", admin.token())
+                        .contentType("application/json").content("{\"reason\":\"다시 반려\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("OPERATOR_APPLICATION_NOT_PENDING"));
+        mvc.perform(post("/admin/operator-applications/{id}/approval", firstId)
+                        .session(admin.session()).header("X-CSRF-TOKEN", admin.token()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("OPERATOR_APPLICATION_NOT_PENDING"));
+
+        MvcResult second = mvc.perform(post("/operator-applications").session(applicant.session())
+                        .header("X-CSRF-TOKEN", applicant.token()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andReturn();
+        long secondId = json.readTree(second.getResponse().getContentAsString()).get("id").asLong();
+        assertThat(secondId).isNotEqualTo(firstId);
+
+        mvc.perform(get("/operator-applications/me").session(applicant.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(secondId));
+        mvc.perform(get("/operator-applications/me/history").session(applicant.session()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(secondId))
+                .andExpect(jsonPath("$[1].id").value(firstId))
+                .andExpect(jsonPath("$[1].rejectionReason").value("정보 보완 필요"));
+        mvc.perform(get("/admin/operator-applications").session(admin.session()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(secondId))
+                .andExpect(jsonPath("$[1].id").value(firstId));
+
+        mvc.perform(post("/admin/operator-applications/{id}/approval", secondId)
+                        .session(admin.session()).header("X-CSRF-TOKEN", admin.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("APPROVED"));
+        mvc.perform(post("/operator-applications").session(applicant.session())
+                        .header("X-CSRF-TOKEN", applicant.token()))
+                .andExpect(status().isConflict());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM operator_applications WHERE member_id = "
+                + "(SELECT id FROM members WHERE email = ?)", Integer.class, applicantEmail)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE version = '12' "
+                + "AND success = 1", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentReapplicationsCreateOnlyOnePendingApplication() throws Exception {
+        String email = "concurrent-reapply-" + UUID.randomUUID() + "@example.com";
+        Client first = signupAndLogin(email);
+        mvc.perform(post("/operator-applications").session(first.session())
+                        .header("X-CSRF-TOKEN", first.token()))
+                .andExpect(status().isCreated());
+        jdbc.update("UPDATE operator_applications SET status = 'REJECTED', rejection_reason = '보완 필요' "
+                + "WHERE member_id = (SELECT id FROM members WHERE email = ?)", email);
+        Client second = login(csrfClient(), email);
+
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Callable<Integer> firstRequest = () -> reapplyConcurrently(first, ready, start);
+            Callable<Integer> secondRequest = () -> reapplyConcurrently(second, ready, start);
+            Future<Integer> firstResult = executor.submit(firstRequest);
+            Future<Integer> secondResult = executor.submit(secondRequest);
+            assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+            assertThat(List.of(firstResult.get(30, TimeUnit.SECONDS), secondResult.get(30, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(201, 409);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM operator_applications WHERE member_id = "
+                    + "(SELECT id FROM members WHERE email = ?)", Integer.class, email)).isEqualTo(2);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private int reapplyConcurrently(Client client, CountDownLatch ready, CountDownLatch start) throws Exception {
+        ready.countDown();
+        start.await(10, TimeUnit.SECONDS);
+        return mvc.perform(post("/operator-applications").session(client.session())
+                        .header("X-CSRF-TOKEN", client.token()))
+                .andReturn().getResponse().getStatus();
     }
 
     private Client signupAndLogin(String email) throws Exception {
