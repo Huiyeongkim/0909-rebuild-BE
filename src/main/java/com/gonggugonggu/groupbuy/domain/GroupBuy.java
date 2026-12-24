@@ -136,6 +136,21 @@ public class GroupBuy extends BaseEntity {
         paidQuantity -= quantity;
     }
 
+    public void startClosing(Instant now) {
+        if (status != GroupBuyStatus.OPEN || now.isBefore(endsAt)) {
+            throw new IllegalStateException("마감할 공동구매가 아닙니다.");
+        }
+        status = GroupBuyStatus.CLOSING;
+    }
+
+    public void finishClosing() {
+        if (status != GroupBuyStatus.CLOSING || reservedQuantity != 0) {
+            throw new IllegalStateException("결제 정리가 끝나지 않았습니다.");
+        }
+        finalPaidQuantity = paidQuantity;
+        status = paidQuantity >= targetQuantity ? GroupBuyStatus.SUCCEEDED : GroupBuyStatus.FAILED;
+    }
+
     private void changeDetails(String title, long unitPrice, int targetQuantity,
                                int maxQuantity, Instant startsAt, Instant endsAt) {
         if (title == null || title.isBlank() || title.trim().length() > 120 || unitPrice <= 0

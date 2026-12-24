@@ -13,6 +13,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
+import java.time.Instant;
 
 public interface GroupBuyRepository extends JpaRepository<GroupBuy, Long> {
     @EntityGraph(attributePaths = "product")
@@ -42,4 +43,11 @@ public interface GroupBuyRepository extends JpaRepository<GroupBuy, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select g from GroupBuy g where g.id = :id")
     Optional<GroupBuy> findWithLockById(@Param("id") Long id);
+
+    @Query("select g.id from GroupBuy g where g.status = :status and g.endsAt <= :now order by g.endsAt")
+    List<Long> findDueIds(@Param("status") GroupBuyStatus status, @Param("now") Instant now,
+                          Pageable pageable);
+
+    @Query("select g.id from GroupBuy g where g.status = :status order by g.endsAt")
+    List<Long> findIdsByStatus(@Param("status") GroupBuyStatus status, Pageable pageable);
 }

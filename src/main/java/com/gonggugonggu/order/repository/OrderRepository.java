@@ -3,6 +3,7 @@ package com.gonggugonggu.order.repository;
 import com.gonggugonggu.order.domain.Order;
 import com.gonggugonggu.order.domain.OrderStatus;
 import com.gonggugonggu.order.domain.PaymentStatus;
+import com.gonggugonggu.groupbuy.domain.GroupBuyStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -49,4 +50,11 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     @Query("select o.id from PurchaseOrder o where o.status = :status order by o.updatedAt")
     List<Long> findIdsByStatus(@Param("status") OrderStatus status, Pageable pageable);
+
+    long countByGroupBuyIdAndStatus(Long groupBuyId, OrderStatus status);
+
+    @Query("select o.id from PurchaseOrder o where o.groupBuy.status = :groupStatus "
+            + "and o.status = :orderStatus order by o.id")
+    List<Long> findIdsByGroupBuyStatusAndOrderStatus(@Param("groupStatus") GroupBuyStatus groupStatus,
+            @Param("orderStatus") OrderStatus orderStatus, Pageable pageable);
 }
