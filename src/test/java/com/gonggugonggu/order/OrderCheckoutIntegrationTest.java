@@ -75,6 +75,16 @@ class OrderCheckoutIntegrationTest {
                 .andExpect(jsonPath("$.status").value("PAYMENT_PENDING"))
                 .andExpect(jsonPath("$.tossAmount").value(9000)).andReturn();
         long orderId = id(placed);
+        String confirmation = json.writeValueAsString(Map.of("paymentKey", "fake-payment",
+                "tossOrderId", json.readTree(placed.getResponse().getContentAsString())
+                        .get("tossOrderId").asText(), "amount", 9000));
+        mvc.perform(post("/orders/{id}/toss-confirmation", orderId).session(buyer.session())
+                        .contentType(MediaType.APPLICATION_JSON).content(confirmation))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/orders/{id}/toss-confirmation", orderId).session(buyer.session())
+                        .header("X-CSRF-TOKEN", buyer.token())
+                        .contentType(MediaType.APPLICATION_JSON).content(confirmation))
+                .andExpect(status().isServiceUnavailable());
         mvc.perform(post("/group-buys/{id}/orders", groupBuyId).session(buyer.session())
                         .header("X-CSRF-TOKEN", buyer.token()).header("X-Idempotency-Key", key)
                         .contentType(MediaType.APPLICATION_JSON).content(body))

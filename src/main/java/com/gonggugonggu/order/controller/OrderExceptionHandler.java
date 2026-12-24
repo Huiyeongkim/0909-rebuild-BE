@@ -3,6 +3,8 @@ package com.gonggugonggu.order.controller;
 import com.gonggugonggu.auth.dto.ApiError;
 import com.gonggugonggu.groupbuy.exception.GroupBuyNotFoundException;
 import com.gonggugonggu.order.service.OrderNotFoundException;
+import com.gonggugonggu.payment.TossPaymentException;
+import com.gonggugonggu.payment.TossUnavailableException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -23,6 +25,18 @@ public class OrderExceptionHandler {
     ResponseEntity<ApiError> conflict() {
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(new ApiError("ORDER_CONFLICT", "주문 상태, 수량 또는 포인트를 확인해 주세요."));
+    }
+
+    @ExceptionHandler(TossPaymentException.class)
+    ResponseEntity<ApiError> tossRejected() {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new ApiError("TOSS_REJECTED", "Toss 결제를 확인할 수 없습니다."));
+    }
+
+    @ExceptionHandler(TossUnavailableException.class)
+    ResponseEntity<ApiError> tossUnavailable() {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(new ApiError("TOSS_UNAVAILABLE", "Toss 결제 상태를 확인할 수 없습니다."));
     }
 
     @ExceptionHandler({IllegalArgumentException.class, MethodArgumentNotValidException.class,
