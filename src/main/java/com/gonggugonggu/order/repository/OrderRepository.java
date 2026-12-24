@@ -46,4 +46,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
 
     @Query("select o.groupBuy.id from PurchaseOrder o where o.id = :id and o.member.email = :email")
     Optional<Long> findGroupBuyIdByIdAndMemberEmail(@Param("id") Long id, @Param("email") String email);
+
+    @Query("select o.id from PurchaseOrder o where o.status = :status order by o.updatedAt")
+    List<Long> findIdsByStatus(@Param("status") OrderStatus status, Pageable pageable);
 }

@@ -3,6 +3,7 @@ package com.gonggugonggu.order.controller;
 import com.gonggugonggu.order.dto.OrderRequest;
 import com.gonggugonggu.order.dto.OrderResponse;
 import com.gonggugonggu.order.service.OrderService;
+import com.gonggugonggu.order.service.OrderCancellationService;
 import com.gonggugonggu.payment.TossConfirmationRequest;
 import com.gonggugonggu.payment.TossConfirmationService;
 import jakarta.validation.Valid;
@@ -23,10 +24,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class OrderController {
     private final OrderService service;
     private final TossConfirmationService toss;
+    private final OrderCancellationService cancellation;
 
-    public OrderController(OrderService service, TossConfirmationService toss) {
+    public OrderController(OrderService service, TossConfirmationService toss,
+                           OrderCancellationService cancellation) {
         this.service = service;
         this.toss = toss;
+        this.cancellation = cancellation;
     }
 
     @PostMapping("/group-buys/{groupBuyId}/orders")
@@ -52,5 +56,10 @@ public class OrderController {
     public OrderResponse confirm(Authentication authentication, @PathVariable Long orderId,
                                  @Valid @RequestBody TossConfirmationRequest request) {
         return toss.confirm(authentication.getName(), orderId, request);
+    }
+
+    @PostMapping("/orders/{orderId}/cancellation")
+    public OrderResponse cancel(Authentication authentication, @PathVariable Long orderId) {
+        return cancellation.request(authentication.getName(), orderId);
     }
 }

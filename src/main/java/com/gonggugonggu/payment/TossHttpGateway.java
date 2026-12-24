@@ -78,6 +78,27 @@ public class TossHttpGateway implements TossGateway {
         }
     }
 
+    @Override
+    public TossPayment cancel(String paymentKey, String reason, String idempotencyKey) {
+        requireTestKey();
+        try {
+            JsonNode response = client.post().uri("/v1/payments/{paymentKey}/cancel", paymentKey)
+                    .header("Authorization", authorization())
+                    .header("Idempotency-Key", idempotencyKey)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("cancelReason", reason))
+                    .retrieve().body(JsonNode.class);
+            return payment(response);
+        } catch (RestClientResponseException exception) {
+            if (exception.getStatusCode().is5xxServerError()) throw new TossUnavailableException();
+            throw new TossPaymentException("Toss 결제 취소가 거절되었습니다.");
+        } catch (ResourceAccessException exception) {
+            throw new TossUnavailableException();
+        } catch (RestClientException exception) {
+            throw new TossUnavailableException();
+        }
+    }
+
     private void requireTestKey() {
         if (!configured()) throw new TossUnavailableException();
     }

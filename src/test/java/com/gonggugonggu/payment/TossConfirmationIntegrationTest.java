@@ -12,6 +12,7 @@ import com.gonggugonggu.order.dto.OrderRequest;
 import com.gonggugonggu.order.dto.OrderResponse;
 import com.gonggugonggu.order.repository.OrderRepository;
 import com.gonggugonggu.order.service.OrderExpiryService;
+import com.gonggugonggu.order.service.OrderCancellationService;
 import com.gonggugonggu.order.service.OrderNotFoundException;
 import com.gonggugonggu.order.service.OrderService;
 import com.gonggugonggu.product.domain.Product;
@@ -59,6 +60,7 @@ class TossConfirmationIntegrationTest {
     @Autowired OrderService checkout;
     @Autowired TossConfirmationService confirmation;
     @Autowired OrderExpiryService expiry;
+    @Autowired OrderCancellationService cancellation;
     @Autowired FakeTossGateway toss;
     @Autowired OperatorNotificationRepository notifications;
 
@@ -67,6 +69,8 @@ class TossConfirmationIntegrationTest {
         toss.payments.clear();
         toss.confirmCalls = 0;
         toss.timeoutAfterConfirm = false;
+        toss.timeoutAfterCancel = false;
+        toss.cancelCalls = 0;
     }
 
     @Test
@@ -105,6 +109,62 @@ class TossConfirmationIntegrationTest {
         assertThat(confirmation.confirm(pending.email(), pending.order().id(), request).status())
                 .isEqualTo(OrderStatus.PAID);
         assertThat(toss.confirmCalls).isEqualTo(1);
+    }
+
+    @Test
+    void tossCancellationRetriesAfterLostResponseAndRefundsPointsOnce() {
+        Pending pending = pending(1000);
+        TossConfirmationRequest request = new TossConfirmationRequest("payment-cancel",
+                pending.order().tossOrderId(), 9000L);
+        confirmation.confirm(pending.email(), pending.order().id(), request);
+
+        OrderResponse accepted = cancellation.request(pending.email(), pending.order().id());
+        assertThat(accepted.status()).isEqualTo(OrderStatus.CANCEL_REQUESTED);
+        assertThat(groupBuys.findById(pending.groupBuyId()).orElseThrow().getPaidQuantity()).isZero();
+        assertThat(members.findByEmail(pending.email()).orElseThrow().getPointBalance()).isEqualTo(2000);
+        toss.timeoutAfterCancel = true;
+        assertThatThrownBy(() -> cancellation.retry(pending.order().id()))
+                .isInstanceOf(TossUnavailableException.class);
+        assertThat(orders.findById(pending.order().id()).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.CANCEL_REQUESTED);
+        toss.timeoutAfterCancel = false;
+        cancellation.retry(pending.order().id());
+        cancellation.retry(pending.order().id());
+        assertThat(orders.findById(pending.order().id()).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.CANCELLED);
+        assertThat(members.findByEmail(pending.email()).orElseThrow().getPointBalance()).isEqualTo(3000);
+        assertThat(toss.cancelCalls).isEqualTo(1);
+        assertThat(cancellation.request(pending.email(), pending.order().id()).status())
+                .isEqualTo(OrderStatus.CANCELLED);
+    }
+
+    @Test
+    void pendingOrderDoesNotReleaseReservationForUnexpectedRemoteChargeState() {
+        Pending pending = pending(1000);
+        toss.payments.put(pending.order().tossOrderId(),
+                new TossPayment("payment-unknown", pending.order().tossOrderId(),
+                        9000L, "PARTIAL_CANCELED"));
+        assertThatThrownBy(() -> cancellation.request(pending.email(), pending.order().id()))
+                .isInstanceOf(TossPaymentException.class);
+        assertThat(orders.findById(pending.order().id()).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.PAYMENT_PENDING);
+        assertThat(groupBuys.findById(pending.groupBuyId()).orElseThrow().getReservedQuantity())
+                .isEqualTo(1);
+        assertThat(members.findByEmail(pending.email()).orElseThrow().getReservedPoints())
+                .isEqualTo(1000);
+    }
+
+    @Test
+    void pendingOrderDoesNotReleaseReservationForMismatchedRemoteAmount() {
+        Pending pending = pending(1000);
+        toss.payments.put(pending.order().tossOrderId(),
+                new TossPayment("payment-wrong", pending.order().tossOrderId(), 8000L, "CANCELED"));
+        assertThatThrownBy(() -> cancellation.request(pending.email(), pending.order().id()))
+                .isInstanceOf(TossPaymentException.class);
+        assertThat(orders.findById(pending.order().id()).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.PAYMENT_PENDING);
+        assertThat(groupBuys.findById(pending.groupBuyId()).orElseThrow().getReservedQuantity())
+                .isEqualTo(1);
     }
 
     @Test
@@ -157,6 +217,8 @@ class TossConfirmationIntegrationTest {
         final Map<String, TossPayment> payments = new HashMap<>();
         int confirmCalls;
         boolean timeoutAfterConfirm;
+        boolean timeoutAfterCancel;
+        int cancelCalls;
 
         @Override
         public TossPayment confirm(String paymentKey, String orderId, long amount, String idempotencyKey) {
@@ -171,6 +233,19 @@ class TossConfirmationIntegrationTest {
         @Override
         public Optional<TossPayment> findByOrderId(String orderId) {
             return Optional.ofNullable(payments.get(orderId));
+        }
+
+        @Override
+        public TossPayment cancel(String paymentKey, String reason, String idempotencyKey) {
+            assertThat(idempotencyKey).startsWith("cancel-");
+            cancelCalls++;
+            TossPayment original = payments.values().stream()
+                    .filter(payment -> payment.paymentKey().equals(paymentKey)).findFirst().orElseThrow();
+            TossPayment cancelled = new TossPayment(paymentKey, original.orderId(),
+                    original.totalAmount(), "CANCELED");
+            payments.put(original.orderId(), cancelled);
+            if (timeoutAfterCancel) throw new TossUnavailableException();
+            return cancelled;
         }
 
         @Override

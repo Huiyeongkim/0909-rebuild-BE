@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gonggugonggu.order.dto.OrderRequest;
 import com.gonggugonggu.order.service.OrderExpiryService;
+import com.gonggugonggu.order.service.OrderCancellationService;
 import com.gonggugonggu.order.service.OrderService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,6 +56,7 @@ class OrderCheckoutIntegrationTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired OrderExpiryService expiry;
     @Autowired OrderService orders;
+    @Autowired OrderCancellationService cancellation;
 
     @Test
     void mixedPaymentReservesPointsAndExpiresWithoutDuplicate() throws Exception {
@@ -125,6 +127,7 @@ class OrderCheckoutIntegrationTest {
                                 "addressId", addressId))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("PAID"))
+                .andExpect(jsonPath("$.cancellable").value(true))
                 .andExpect(jsonPath("$.tossAmount").value(0))
                 .andExpect(jsonPath("$.shippingAddress.addressLine1").value("서울시 원래 주소"))
                 .andReturn();
@@ -210,6 +213,65 @@ class OrderCheckoutIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.unreadCount").value(1));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM operator_notifications WHERE group_buy_id = ?",
                 Integer.class, groupBuyId)).isEqualTo(2);
+    }
+
+    @Test
+    void pointOrderCancellationRestoresPointsAndPaidQuantityOnlyOnce() throws Exception {
+        Client operator = client(true);
+        Client buyer = client(false);
+        Client other = client(false);
+        long groupBuyId = openGroupBuy(operator, 3000);
+        long addressId = address(buyer);
+        long orderId = id(mvc.perform(post("/group-buys/{id}/orders", groupBuyId)
+                        .session(buyer.session()).header("X-CSRF-TOKEN", buyer.token())
+                        .header("X-Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("quantity", 1, "pointAmount", 3000,
+                                "addressId", addressId))))
+                .andExpect(status().isCreated()).andReturn());
+        mvc.perform(post("/orders/{id}/cancellation", orderId).session(buyer.session()))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/orders/{id}/cancellation", orderId).session(other.session())
+                        .header("X-CSRF-TOKEN", other.token()))
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/orders/{id}/cancellation", orderId).session(buyer.session())
+                        .header("X-CSRF-TOKEN", buyer.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.cancellable").value(false));
+        mvc.perform(post("/orders/{id}/cancellation", orderId).session(buyer.session())
+                        .header("X-CSRF-TOKEN", buyer.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
+        mvc.perform(get("/group-buys/{id}", groupBuyId))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.paidQuantity").value(0));
+        mvc.perform(get("/me/points").session(buyer.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(3000));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions "
+                + "WHERE event_key = ?", Integer.class, "order-refund:" + orderId)).isEqualTo(1);
+    }
+
+    @Test
+    void pendingOrderCancellationReleasesReservation() throws Exception {
+        Client operator = client(true);
+        Client buyer = client(false);
+        long groupBuyId = openGroupBuy(operator, 10000);
+        long addressId = address(buyer);
+        long orderId = id(mvc.perform(post("/group-buys/{id}/orders", groupBuyId)
+                        .session(buyer.session()).header("X-CSRF-TOKEN", buyer.token())
+                        .header("X-Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("quantity", 1, "pointAmount", 1000,
+                                "addressId", addressId))))
+                .andExpect(status().isCreated()).andReturn());
+        mvc.perform(post("/orders/{id}/cancellation", orderId).session(buyer.session())
+                        .header("X-CSRF-TOKEN", buyer.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("CANCELLED"));
+        mvc.perform(get("/me/points").session(buyer.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.reservedPoints").value(0));
+        assertThat(jdbc.queryForObject("SELECT reserved_quantity FROM group_buys WHERE id = ?",
+                Integer.class, groupBuyId)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions "
+                + "WHERE event_key = ?", Integer.class, "order-refund:" + orderId)).isZero();
+        cancellation.retry(orderId);
     }
 
     @Test

@@ -18,6 +18,8 @@ class TossHttpGatewayTest {
         AtomicReference<String> authorization = new AtomicReference<>();
         AtomicReference<String> idempotencyKey = new AtomicReference<>();
         AtomicReference<String> requestBody = new AtomicReference<>();
+        AtomicReference<String> cancelBody = new AtomicReference<>();
+        AtomicReference<String> cancelKey = new AtomicReference<>();
         byte[] response = "{\"paymentKey\":\"payment-1\",\"orderId\":\"order-1\","
                 .concat("\"totalAmount\":9000,\"status\":\"DONE\"}")
                 .getBytes(StandardCharsets.UTF_8);
@@ -36,6 +38,17 @@ class TossHttpGatewayTest {
             exchange.getResponseBody().write(response);
             exchange.close();
         });
+        server.createContext("/v1/payments/payment-1/cancel", exchange -> {
+            cancelKey.set(exchange.getRequestHeaders().getFirst("Idempotency-Key"));
+            cancelBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] cancelled = "{\"paymentKey\":\"payment-1\",\"orderId\":\"order-1\","
+                    .concat("\"totalAmount\":9000,\"status\":\"CANCELED\"}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, cancelled.length);
+            exchange.getResponseBody().write(cancelled);
+            exchange.close();
+        });
         server.start();
         try {
             TossHttpGateway gateway = new TossHttpGateway("test_sk_example",
@@ -47,6 +60,10 @@ class TossHttpGatewayTest {
                     .encodeToString("test_sk_example:".getBytes(StandardCharsets.UTF_8)));
             assertThat(idempotencyKey.get()).isEqualTo("confirm-1");
             assertThat(requestBody.get()).contains("\"amount\":9000", "\"orderId\":\"order-1\"");
+            assertThat(gateway.cancel("payment-1", "고객 주문 취소", "cancel-1").status())
+                    .isEqualTo("CANCELED");
+            assertThat(cancelKey.get()).isEqualTo("cancel-1");
+            assertThat(cancelBody.get()).contains("\"cancelReason\":\"고객 주문 취소\"");
         } finally {
             server.stop(0);
         }
