@@ -19,6 +19,7 @@ import com.gonggugonggu.order.service.OrderCancellationService;
 import com.gonggugonggu.order.service.OrderNotFoundException;
 import com.gonggugonggu.order.service.OrderService;
 import com.gonggugonggu.order.service.ShipmentProgressService;
+import com.gonggugonggu.order.service.ShipmentProgressScheduler;
 import com.gonggugonggu.product.domain.Product;
 import com.gonggugonggu.product.repository.ProductRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,6 +29,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.MySQLContainer;
@@ -67,6 +69,8 @@ class TossConfirmationIntegrationTest {
     @Autowired OrderCancellationService cancellation;
     @Autowired GroupBuyClosingService closing;
     @Autowired ShipmentProgressService shipping;
+    @Autowired ShipmentProgressScheduler shipmentScheduler;
+    @Autowired JdbcTemplate jdbc;
     @Autowired FakeTossGateway toss;
     @Autowired OperatorNotificationRepository notifications;
 
@@ -268,6 +272,24 @@ class TossConfirmationIntegrationTest {
                 .isEqualTo(ShipmentStatus.CANCELLED);
         assertThat(orders.findById(pending.order().id()).orElseThrow().getStatus())
                 .isEqualTo(OrderStatus.CANCELLED);
+    }
+
+    @Test
+    void schedulerResumesOverdueShipmentFromPersistedDueTime() {
+        Pending pending = pending(1000);
+        confirmation.confirm(pending.email(), pending.order().id(),
+                new TossConfirmationRequest("payment-shipping-restart", pending.order().tossOrderId(), 9000L));
+        closing.process(pending.groupBuyId(), Instant.now().plusSeconds(3601));
+        jdbc.update("UPDATE orders SET next_shipment_transition_at = '2000-01-01 00:00:00' WHERE id = ?",
+                pending.order().id());
+
+        shipmentScheduler.advanceDueShipments();
+        assertThat(orders.findById(pending.order().id()).orElseThrow().getShipmentStatus())
+                .isEqualTo(ShipmentStatus.IN_TRANSIT);
+        shipmentScheduler.advanceDueShipments();
+        shipmentScheduler.advanceDueShipments();
+        assertThat(orders.findById(pending.order().id()).orElseThrow().getShipmentStatus())
+                .isEqualTo(ShipmentStatus.DELIVERED);
     }
 
     private Pending pending(long pointAmount) {
