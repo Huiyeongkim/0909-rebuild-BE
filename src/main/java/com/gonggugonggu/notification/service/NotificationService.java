@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 
 @Service
 public class NotificationService {
@@ -48,7 +49,7 @@ public class NotificationService {
     public NotificationResponse markRead(String email, Long id) {
         OperatorNotification notification = notifications.findByIdAndRecipientEmail(id, email)
                 .orElseThrow(NotificationNotFoundException::new);
-        notification.markRead(Instant.now());
+        notification.markRead(Instant.now().truncatedTo(ChronoUnit.MICROS));
         return NotificationResponse.from(notification);
     }
 }
