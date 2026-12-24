@@ -1,6 +1,7 @@
 package com.gonggugonggu.order.service;
 
 import com.gonggugonggu.groupbuy.domain.GroupBuy;
+import com.gonggugonggu.groupbuy.domain.GroupBuyStatus;
 import com.gonggugonggu.groupbuy.repository.GroupBuyRepository;
 import com.gonggugonggu.member.domain.Member;
 import com.gonggugonggu.member.repository.MemberRepository;
@@ -103,7 +104,7 @@ public class OrderCancellationService {
                 .orElseThrow(TossUnavailableException::new);
         validateRemote(order, remote);
         if ("DONE".equals(remote.status())) {
-            remote = toss.cancel(order.getPaymentKey(), "고객 주문 취소", "cancel-" + order.getId());
+            remote = toss.cancel(order.getPaymentKey(), "공동구매 주문 취소", "cancel-" + order.getId());
             validateRemote(order, remote);
         }
         if (!"CANCELED".equals(remote.status())) {
@@ -111,6 +112,22 @@ public class OrderCancellationService {
         }
         Member member = members.findWithLockByEmail(order.getMember().getEmail()).orElseThrow();
         complete(order, member);
+        orders.flush();
+    }
+
+    @Transactional
+    public void cancelFailed(Long orderId) {
+        Order candidate = orders.findById(orderId).orElse(null);
+        if (candidate == null) return;
+        GroupBuy groupBuy = groupBuys.findWithLockById(candidate.getGroupBuy().getId()).orElseThrow();
+        Order order = orders.findWithLockById(orderId).orElseThrow();
+        if (groupBuy.getStatus() != GroupBuyStatus.FAILED || order.getStatus() != OrderStatus.PAID) return;
+        groupBuy.cancelPaidQuantity(order.getQuantity());
+        order.requestCancellation();
+        if (order.getTossAmount() == 0) {
+            Member member = members.findWithLockByEmail(order.getMember().getEmail()).orElseThrow();
+            complete(order, member);
+        }
         orders.flush();
     }
 

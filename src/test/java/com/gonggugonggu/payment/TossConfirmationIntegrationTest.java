@@ -3,7 +3,9 @@ package com.gonggugonggu.payment;
 import com.gonggugonggu.address.domain.MemberAddress;
 import com.gonggugonggu.address.repository.MemberAddressRepository;
 import com.gonggugonggu.groupbuy.domain.GroupBuy;
+import com.gonggugonggu.groupbuy.domain.GroupBuyStatus;
 import com.gonggugonggu.groupbuy.repository.GroupBuyRepository;
+import com.gonggugonggu.groupbuy.service.GroupBuyClosingService;
 import com.gonggugonggu.member.domain.Member;
 import com.gonggugonggu.member.repository.MemberRepository;
 import com.gonggugonggu.notification.repository.OperatorNotificationRepository;
@@ -61,6 +63,7 @@ class TossConfirmationIntegrationTest {
     @Autowired TossConfirmationService confirmation;
     @Autowired OrderExpiryService expiry;
     @Autowired OrderCancellationService cancellation;
+    @Autowired GroupBuyClosingService closing;
     @Autowired FakeTossGateway toss;
     @Autowired OperatorNotificationRepository notifications;
 
@@ -179,7 +182,49 @@ class TossConfirmationIntegrationTest {
         assertThat(toss.confirmCalls).isZero();
     }
 
+    @Test
+    void closingWaitsForPendingPaymentThenSucceedsOnlyOnce() {
+        Pending pending = pending(1000);
+        Instant afterEnd = Instant.now().plusSeconds(3601);
+        closing.process(pending.groupBuyId(), afterEnd);
+        assertThat(groupBuys.findById(pending.groupBuyId()).orElseThrow().getStatus())
+                .isEqualTo(GroupBuyStatus.CLOSING);
+        confirmation.confirm(pending.email(), pending.order().id(),
+                new TossConfirmationRequest("payment-close", pending.order().tossOrderId(), 9000L));
+        closing.process(pending.groupBuyId(), afterEnd);
+        closing.process(pending.groupBuyId(), afterEnd);
+        GroupBuy result = groupBuys.findById(pending.groupBuyId()).orElseThrow();
+        assertThat(result.getStatus()).isEqualTo(GroupBuyStatus.SUCCEEDED);
+        assertThat(result.getFinalPaidQuantity()).isEqualTo(1);
+        assertThat(result.getPaidQuantity()).isEqualTo(1);
+    }
+
+    @Test
+    void failedGroupBuyPreservesFinalQuantityAndCancelsPaidOrder() {
+        Pending pending = pending(1000, 2);
+        confirmation.confirm(pending.email(), pending.order().id(),
+                new TossConfirmationRequest("payment-failed", pending.order().tossOrderId(), 9000L));
+        Instant afterEnd = Instant.now().plusSeconds(3601);
+        closing.process(pending.groupBuyId(), afterEnd);
+        GroupBuy failed = groupBuys.findById(pending.groupBuyId()).orElseThrow();
+        assertThat(failed.getStatus()).isEqualTo(GroupBuyStatus.FAILED);
+        assertThat(failed.getFinalPaidQuantity()).isEqualTo(1);
+        cancellation.cancelFailed(pending.order().id());
+        assertThat(orders.findById(pending.order().id()).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.CANCEL_REQUESTED);
+        cancellation.retry(pending.order().id());
+        cancellation.cancelFailed(pending.order().id());
+        assertThat(orders.findById(pending.order().id()).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.CANCELLED);
+        assertThat(groupBuys.findById(pending.groupBuyId()).orElseThrow().getFinalPaidQuantity())
+                .isEqualTo(1);
+    }
+
     private Pending pending(long pointAmount) {
+        return pending(pointAmount, 1);
+    }
+
+    private Pending pending(long pointAmount, int targetQuantity) {
         String email = "toss-" + UUID.randomUUID() + "@example.com";
         Member member = Member.register(email, "test-hash");
         member = members.saveAndFlush(member);
@@ -190,7 +235,7 @@ class TossConfirmationIntegrationTest {
         operator.approveOperator();
         members.saveAndFlush(operator);
         Product product = products.saveAndFlush(Product.create(operator, "컵", "설명", "생활"));
-        GroupBuy groupBuy = GroupBuy.draft(product, "컵 공동구매", 10000, 1, 2,
+        GroupBuy groupBuy = GroupBuy.draft(product, "컵 공동구매", 10000, targetQuantity, 2,
                 Instant.now().minusSeconds(60), Instant.now().plusSeconds(3600));
         groupBuy.open(Instant.now(), true);
         groupBuy = groupBuys.saveAndFlush(groupBuy);
