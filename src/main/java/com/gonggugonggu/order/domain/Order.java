@@ -119,6 +119,25 @@ public class Order extends BaseEntity {
     @Column(name = "return_requested_at")
     private Instant returnRequestedAt;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "cancellation_reason", length = 32)
+    private CancellationReason cancellationReason;
+
+    @Column(name = "cancellation_requested_at")
+    private Instant cancellationRequestedAt;
+
+    @Column(name = "cancellation_completed_at")
+    private Instant cancellationCompletedAt;
+
+    @Column(name = "refund_policy_id", length = 32)
+    private String refundPolicyId;
+
+    @Column(name = "refund_point_amount")
+    private Long refundPointAmount;
+
+    @Column(name = "refund_toss_amount")
+    private Long refundTossAmount;
+
     @Column(name = "recipient_name", nullable = false, length = 100)
     private String recipientName;
 
@@ -192,30 +211,34 @@ public class Order extends BaseEntity {
         clearRecovery();
     }
 
-    public void cancelPending() {
+    public void cancelPending(Instant now) {
         if (status != OrderStatus.PAYMENT_PENDING || paymentStatus != PaymentStatus.PENDING) {
             throw new IllegalStateException("결제 대기 주문이 아닙니다.");
         }
+        recordCancellation(CancellationReason.CUSTOMER_REQUEST, now, false);
+        cancellationCompletedAt = now;
         status = OrderStatus.CANCELLED;
         paymentStatus = PaymentStatus.CANCELLED;
         clearRecovery();
     }
 
-    public void requestCancellation(Instant now) {
+    public void requestCancellation(Instant now, CancellationReason reason) {
         if (status != OrderStatus.PAID || paymentStatus != PaymentStatus.PAID) {
             throw new IllegalStateException("결제 완료 주문이 아닙니다.");
         }
+        recordCancellation(reason, now, true);
         status = OrderStatus.CANCEL_REQUESTED;
         paymentStatus = PaymentStatus.CANCEL_PENDING;
         scheduleRecovery(now);
     }
 
-    public void completeCancellation() {
+    public void completeCancellation(Instant now) {
         if (status != OrderStatus.CANCEL_REQUESTED || paymentStatus != PaymentStatus.CANCEL_PENDING) {
             throw new IllegalStateException("취소 처리 중인 주문이 아닙니다.");
         }
         status = OrderStatus.CANCELLED;
         paymentStatus = PaymentStatus.CANCELLED;
+        cancellationCompletedAt = now;
         clearRecovery();
         if (returnStatus == OrderReturnStatus.REFUND_PENDING) {
             returnStatus = OrderReturnStatus.REFUNDED;
@@ -251,6 +274,7 @@ public class Order extends BaseEntity {
                 || paymentStatus != PaymentStatus.PAID) {
             throw new IllegalStateException("심사 대기 중인 결제 주문이 아닙니다.");
         }
+        recordCancellation(CancellationReason.RETURN_APPROVED, now, true);
         returnStatus = OrderReturnStatus.REFUND_PENDING;
         status = OrderStatus.CANCEL_REQUESTED;
         paymentStatus = PaymentStatus.CANCEL_PENDING;
@@ -285,6 +309,14 @@ public class Order extends BaseEntity {
             throw new IllegalArgumentException("반품 사유는 1~500자로 입력해야 합니다.");
         }
         return reason.trim();
+    }
+
+    private void recordCancellation(CancellationReason reason, Instant now, boolean paid) {
+        cancellationReason = reason;
+        cancellationRequestedAt = now;
+        refundPolicyId = paid ? "FULL_REFUND_V1" : "NO_PAYMENT_V1";
+        refundPointAmount = paid ? pointAmount : 0L;
+        refundTossAmount = paid ? tossAmount : 0L;
     }
 
     public boolean canCancel(Instant now) {

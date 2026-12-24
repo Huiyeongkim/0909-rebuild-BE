@@ -28,3 +28,4 @@ ADR은 이 서비스의 중요한 설계 선택과 그 이유를 코드와 함�
 | [ADR-0011](0011-2026-12-24-indefinite-points.md) | 2026-12-24 | ACCEPTED | 첫 버전 포인트를 유효기간 없이 유지 |
 | [ADR-0012](0012-2026-12-24-single-ec2-docker-deployment.md) | 2026-12-24 | PROPOSED | 단일 EC2에서 Docker Compose로 백엔드 배포 |
 | [ADR-0013](0013-2026-12-24-order-recovery-scheduling.md) | 2026-12-24 | ACCEPTED | 결제 만료·취소 복구 시도 간격과 미해결 건 조회 |
+| [ADR-0014](0014-2026-12-24-cancellation-record-settlement-candidates.md) | 2026-12-24 | ACCEPTED | 취소 기록과 정산 대상 후보를 주문 상태에서 조회 |

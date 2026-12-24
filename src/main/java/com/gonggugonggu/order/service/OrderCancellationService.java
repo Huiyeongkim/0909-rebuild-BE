@@ -6,6 +6,7 @@ import com.gonggugonggu.groupbuy.repository.GroupBuyRepository;
 import com.gonggugonggu.member.domain.Member;
 import com.gonggugonggu.member.repository.MemberRepository;
 import com.gonggugonggu.order.domain.Order;
+import com.gonggugonggu.order.domain.CancellationReason;
 import com.gonggugonggu.order.domain.OrderStatus;
 import com.gonggugonggu.order.domain.OrderReturnStatus;
 import com.gonggugonggu.order.dto.OrderResponse;
@@ -73,7 +74,7 @@ public class OrderCancellationService {
                 }
                 groupBuy.releaseReservation(order.getQuantity());
                 member.releaseReservedPoints(order.getPointAmount());
-                order.cancelPending();
+                order.cancelPending(Instant.now());
                 orders.flush();
                 return OrderResponse.from(order);
             }
@@ -82,7 +83,7 @@ public class OrderCancellationService {
             throw new IllegalStateException("취소 가능한 주문이 아닙니다.");
         }
         groupBuy.cancelPaidQuantity(order.getQuantity());
-        order.requestCancellation(Instant.now());
+        order.requestCancellation(Instant.now(), CancellationReason.CUSTOMER_REQUEST);
         if (groupBuy.getStatus() == GroupBuyStatus.SUCCEEDED) order.cancelRequestedShipment();
         if (order.getTossAmount() == 0) {
             Member member = members.findWithLockByEmail(email).orElseThrow();
@@ -128,7 +129,7 @@ public class OrderCancellationService {
         Order order = orders.findWithLockById(orderId).orElseThrow();
         if (groupBuy.getStatus() != GroupBuyStatus.FAILED || order.getStatus() != OrderStatus.PAID) return;
         groupBuy.cancelPaidQuantity(order.getQuantity());
-        order.requestCancellation(Instant.now());
+        order.requestCancellation(Instant.now(), CancellationReason.GROUP_BUY_FAILED);
         if (order.getTossAmount() == 0) {
             Member member = members.findWithLockByEmail(order.getMember().getEmail()).orElseThrow();
             complete(order, member);
@@ -146,7 +147,7 @@ public class OrderCancellationService {
 
     void complete(Order order, Member member) {
         boolean returning = order.getReturnStatus() == OrderReturnStatus.REFUND_PENDING;
-        order.completeCancellation();
+        order.completeCancellation(Instant.now());
         if (order.getPointAmount() > 0) {
             member.refundPoints(order.getPointAmount());
             points.save(PointTransaction.orderRefund(member, order.getId(), order.getPointAmount()));

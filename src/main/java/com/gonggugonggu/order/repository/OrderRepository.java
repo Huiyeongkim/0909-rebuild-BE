@@ -36,6 +36,19 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
                             @Param("orderId") Long orderId, @Param("status") OrderStatus status,
                             Pageable pageable);
 
+    @EntityGraph(attributePaths = "groupBuy")
+    @Query("select o from PurchaseOrder o where o.groupBuy.id = :groupBuyId "
+            + "and o.groupBuy.product.owner.email = :email "
+            + "and o.groupBuy.status = com.gonggugonggu.groupbuy.domain.GroupBuyStatus.SUCCEEDED "
+            + "and o.status = com.gonggugonggu.order.domain.OrderStatus.PAID "
+            + "and o.shipmentStatus = com.gonggugonggu.order.domain.ShipmentStatus.DELIVERED "
+            + "and o.deliveredAt < :cutoff "
+            + "and (o.returnStatus is null "
+            + "or o.returnStatus = com.gonggugonggu.order.domain.OrderReturnStatus.REJECTED)")
+    Page<Order> findSettlementCandidates(@Param("email") String email,
+            @Param("groupBuyId") Long groupBuyId, @Param("cutoff") Instant cutoff,
+            Pageable pageable);
+
     @Query("select o.id from PurchaseOrder o where o.status = :status "
             + "and o.nextRecoveryAttemptAt <= :now order by o.nextRecoveryAttemptAt, o.id")
     List<Long> findDueRecoveryIds(@Param("status") OrderStatus status, @Param("now") Instant now,
