@@ -7,6 +7,7 @@ import com.gonggugonggu.groupbuy.exception.GroupBuyNotFoundException;
 import com.gonggugonggu.groupbuy.repository.GroupBuyRepository;
 import com.gonggugonggu.member.domain.Member;
 import com.gonggugonggu.member.repository.MemberRepository;
+import com.gonggugonggu.notification.service.NotificationService;
 import com.gonggugonggu.order.domain.Order;
 import com.gonggugonggu.order.domain.OrderStatus;
 import com.gonggugonggu.order.dto.OrderRequest;
@@ -33,16 +34,18 @@ public class OrderService {
     private final MemberAddressRepository addresses;
     private final ProductImageRepository images;
     private final PointTransactionRepository points;
+    private final NotificationService notifications;
 
     public OrderService(OrderRepository orders, GroupBuyRepository groupBuys, MemberRepository members,
                         MemberAddressRepository addresses, ProductImageRepository images,
-                        PointTransactionRepository points) {
+                        PointTransactionRepository points, NotificationService notifications) {
         this.orders = orders;
         this.groupBuys = groupBuys;
         this.members = members;
         this.addresses = addresses;
         this.images = images;
         this.points = points;
+        this.notifications = notifications;
     }
 
     @Transactional
@@ -82,8 +85,10 @@ public class OrderService {
             if (order.getPointAmount() > 0) {
                 points.save(PointTransaction.orderSpend(member, order.getId(), order.getPointAmount()));
             }
+            int previousPaidQuantity = groupBuy.getPaidQuantity();
             groupBuy.confirmReservation(order.getQuantity());
             order.markPaid();
+            notifications.paymentConfirmed(groupBuy, order, previousPaidQuantity);
             orders.flush();
         }
         return OrderResponse.from(order);

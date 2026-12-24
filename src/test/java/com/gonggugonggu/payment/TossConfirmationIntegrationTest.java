@@ -6,6 +6,7 @@ import com.gonggugonggu.groupbuy.domain.GroupBuy;
 import com.gonggugonggu.groupbuy.repository.GroupBuyRepository;
 import com.gonggugonggu.member.domain.Member;
 import com.gonggugonggu.member.repository.MemberRepository;
+import com.gonggugonggu.notification.repository.OperatorNotificationRepository;
 import com.gonggugonggu.order.domain.OrderStatus;
 import com.gonggugonggu.order.dto.OrderRequest;
 import com.gonggugonggu.order.dto.OrderResponse;
@@ -59,6 +60,7 @@ class TossConfirmationIntegrationTest {
     @Autowired TossConfirmationService confirmation;
     @Autowired OrderExpiryService expiry;
     @Autowired FakeTossGateway toss;
+    @Autowired OperatorNotificationRepository notifications;
 
     @BeforeEach
     void reset() {
@@ -87,6 +89,8 @@ class TossConfirmationIntegrationTest {
         assertThat(members.findByEmail(pending.email()).orElseThrow().getReservedPoints()).isZero();
         assertThat(groupBuys.findById(pending.groupBuyId()).orElseThrow().getPaidQuantity()).isEqualTo(1);
         assertThat(groupBuys.findById(pending.groupBuyId()).orElseThrow().getReservedQuantity()).isZero();
+        assertThat(notifications.existsByEventKey("ORDER_PAID-" + paid.id())).isTrue();
+        assertThat(notifications.existsByEventKey("TARGET_REACHED-" + pending.groupBuyId())).isTrue();
     }
 
     @Test
