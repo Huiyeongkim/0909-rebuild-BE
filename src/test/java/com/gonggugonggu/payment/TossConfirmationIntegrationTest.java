@@ -10,6 +10,7 @@ import com.gonggugonggu.member.domain.Member;
 import com.gonggugonggu.member.repository.MemberRepository;
 import com.gonggugonggu.notification.repository.OperatorNotificationRepository;
 import com.gonggugonggu.order.domain.OrderStatus;
+import com.gonggugonggu.order.domain.ShipmentStatus;
 import com.gonggugonggu.order.dto.OrderRequest;
 import com.gonggugonggu.order.dto.OrderResponse;
 import com.gonggugonggu.order.repository.OrderRepository;
@@ -17,6 +18,8 @@ import com.gonggugonggu.order.service.OrderExpiryService;
 import com.gonggugonggu.order.service.OrderCancellationService;
 import com.gonggugonggu.order.service.OrderNotFoundException;
 import com.gonggugonggu.order.service.OrderService;
+import com.gonggugonggu.order.service.ShipmentProgressService;
+import com.gonggugonggu.order.service.ShipmentProgressScheduler;
 import com.gonggugonggu.product.domain.Product;
 import com.gonggugonggu.product.repository.ProductRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,6 +29,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.MySQLContainer;
@@ -33,6 +37,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -64,6 +69,9 @@ class TossConfirmationIntegrationTest {
     @Autowired OrderExpiryService expiry;
     @Autowired OrderCancellationService cancellation;
     @Autowired GroupBuyClosingService closing;
+    @Autowired ShipmentProgressService shipping;
+    @Autowired ShipmentProgressScheduler shipmentScheduler;
+    @Autowired JdbcTemplate jdbc;
     @Autowired FakeTossGateway toss;
     @Autowired OperatorNotificationRepository notifications;
 
@@ -218,6 +226,96 @@ class TossConfirmationIntegrationTest {
                 .isEqualTo(OrderStatus.CANCELLED);
         assertThat(groupBuys.findById(pending.groupBuyId()).orElseThrow().getFinalPaidQuantity())
                 .isEqualTo(1);
+        assertThat(orders.findById(pending.order().id()).orElseThrow().getShipmentStatus()).isNull();
+    }
+
+    @Test
+    void successfulGroupBuyAdvancesShipmentAfterEachThirtySecondInterval() {
+        Pending pending = pending(1000);
+        confirmation.confirm(pending.email(), pending.order().id(),
+                new TossConfirmationRequest("payment-shipping", pending.order().tossOrderId(), 9000L));
+        Instant afterEnd = Instant.now().truncatedTo(ChronoUnit.MICROS).plusSeconds(3601);
+        closing.process(pending.groupBuyId(), afterEnd);
+
+        OrderResponse requested = checkout.getMine(pending.email(), pending.order().id());
+        assertThat(requested.shipmentStatus()).isEqualTo(ShipmentStatus.REQUESTED);
+        assertThat(requested.nextShipmentTransitionAt()).isEqualTo(afterEnd.plusSeconds(30));
+        assertThat(requested.cancellable()).isTrue();
+
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(29));
+        assertThat(orders.findById(pending.order().id()).orElseThrow().getShipmentStatus())
+                .isEqualTo(ShipmentStatus.REQUESTED);
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(30));
+        assertThat(orders.findById(pending.order().id()).orElseThrow().getShipmentStatus())
+                .isEqualTo(ShipmentStatus.IN_TRANSIT);
+        assertThat(members.findByEmail(pending.email()).orElseThrow().getPointBalance()).isEqualTo(2000);
+        assertThat(checkout.getMine(pending.email(), pending.order().id()).cancellable()).isFalse();
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(60));
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(61));
+        OrderResponse delivered = checkout.getMine(pending.email(), pending.order().id());
+        assertThat(delivered.shipmentStatus()).isEqualTo(ShipmentStatus.DELIVERED);
+        assertThat(delivered.nextShipmentTransitionAt()).isNull();
+        assertThat(members.findByEmail(pending.email()).orElseThrow().getPointBalance()).isEqualTo(2090);
+        assertThat(jdbc.queryForObject("SELECT amount FROM point_transactions WHERE event_key = ?",
+                Long.class, "purchase-reward:" + pending.order().id())).isEqualTo(90);
+    }
+
+    @Test
+    void cancellationDuringRequestedShipmentStopsTransitions() {
+        Pending pending = pending(1000);
+        confirmation.confirm(pending.email(), pending.order().id(),
+                new TossConfirmationRequest("payment-shipping-cancel", pending.order().tossOrderId(), 9000L));
+        Instant afterEnd = Instant.now().plusSeconds(3601);
+        closing.process(pending.groupBuyId(), afterEnd);
+
+        OrderResponse accepted = cancellation.request(pending.email(), pending.order().id());
+        assertThat(accepted.shipmentStatus()).isEqualTo(ShipmentStatus.CANCELLED);
+        assertThat(accepted.nextShipmentTransitionAt()).isNull();
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(61));
+        cancellation.retry(pending.order().id());
+        assertThat(orders.findById(pending.order().id()).orElseThrow().getShipmentStatus())
+                .isEqualTo(ShipmentStatus.CANCELLED);
+        assertThat(orders.findById(pending.order().id()).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.CANCELLED);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions WHERE event_key = ?",
+                Long.class, "purchase-reward:" + pending.order().id())).isZero();
+    }
+
+    @Test
+    void schedulerResumesOverdueShipmentFromPersistedDueTime() {
+        Pending pending = pending(1000);
+        confirmation.confirm(pending.email(), pending.order().id(),
+                new TossConfirmationRequest("payment-shipping-restart", pending.order().tossOrderId(), 9000L));
+        closing.process(pending.groupBuyId(), Instant.now().plusSeconds(3601));
+        jdbc.update("UPDATE orders SET next_shipment_transition_at = '2000-01-01 00:00:00' WHERE id = ?",
+                pending.order().id());
+
+        shipmentScheduler.advanceDueShipments();
+        assertThat(orders.findById(pending.order().id()).orElseThrow().getShipmentStatus())
+                .isEqualTo(ShipmentStatus.IN_TRANSIT);
+        shipmentScheduler.advanceDueShipments();
+        shipmentScheduler.advanceDueShipments();
+        assertThat(orders.findById(pending.order().id()).orElseThrow().getShipmentStatus())
+                .isEqualTo(ShipmentStatus.DELIVERED);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions WHERE event_key = ?",
+                Long.class, "purchase-reward:" + pending.order().id())).isEqualTo(1);
+    }
+
+    @Test
+    void pointOnlyPurchaseDoesNotReceivePurchaseReward() {
+        Pending pending = pending(3000, 1, 3000);
+        assertThat(pending.order().status()).isEqualTo(OrderStatus.PAID);
+        Instant afterEnd = Instant.now().plusSeconds(3601);
+        closing.process(pending.groupBuyId(), afterEnd);
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(30));
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(60));
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(61));
+
+        assertThat(orders.findById(pending.order().id()).orElseThrow().getShipmentStatus())
+                .isEqualTo(ShipmentStatus.DELIVERED);
+        assertThat(members.findByEmail(pending.email()).orElseThrow().getPointBalance()).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions WHERE event_key = ?",
+                Long.class, "purchase-reward:" + pending.order().id())).isZero();
     }
 
     private Pending pending(long pointAmount) {
@@ -225,6 +323,10 @@ class TossConfirmationIntegrationTest {
     }
 
     private Pending pending(long pointAmount, int targetQuantity) {
+        return pending(pointAmount, targetQuantity, 10000);
+    }
+
+    private Pending pending(long pointAmount, int targetQuantity, long unitPrice) {
         String email = "toss-" + UUID.randomUUID() + "@example.com";
         Member member = Member.register(email, "test-hash");
         member = members.saveAndFlush(member);
@@ -235,7 +337,7 @@ class TossConfirmationIntegrationTest {
         operator.approveOperator();
         members.saveAndFlush(operator);
         Product product = products.saveAndFlush(Product.create(operator, "컵", "설명", "생활"));
-        GroupBuy groupBuy = GroupBuy.draft(product, "컵 공동구매", 10000, targetQuantity, 2,
+        GroupBuy groupBuy = GroupBuy.draft(product, "컵 공동구매", unitPrice, targetQuantity, 2,
                 Instant.now().minusSeconds(60), Instant.now().plusSeconds(3600));
         groupBuy.open(Instant.now(), true);
         groupBuy = groupBuys.saveAndFlush(groupBuy);

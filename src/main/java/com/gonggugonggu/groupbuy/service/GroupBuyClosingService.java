@@ -31,5 +31,10 @@ public class GroupBuyClosingService {
         if (groupBuy.getStatus() != GroupBuyStatus.CLOSING
                 || orders.countByGroupBuyIdAndStatus(groupBuyId, OrderStatus.PAYMENT_PENDING) > 0) return;
         groupBuy.finishClosing();
+        if (groupBuy.getStatus() == GroupBuyStatus.SUCCEEDED) {
+            for (var order : orders.findByGroupBuyIdAndStatus(groupBuyId, OrderStatus.PAID)) {
+                order.requestShipment(now);
+            }
+        }
     }
 }

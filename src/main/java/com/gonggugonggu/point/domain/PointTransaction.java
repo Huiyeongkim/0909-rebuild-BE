@@ -64,4 +64,11 @@ public class PointTransaction extends BaseEntity {
         }
         return new PointTransaction(member, "order-refund:" + orderId, "ORDER_REFUND", amount);
     }
+
+    public static PointTransaction purchaseReward(Member member, Long orderId, long amount) {
+        if (orderId == null || amount <= 0) {
+            throw new IllegalArgumentException("구매 적립 금액이 올바르지 않습니다.");
+        }
+        return new PointTransaction(member, "purchase-reward:" + orderId, "PURCHASE_REWARD", amount);
+    }
 }
