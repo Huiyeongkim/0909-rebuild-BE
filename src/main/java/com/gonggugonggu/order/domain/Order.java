@@ -91,6 +91,22 @@ public class Order extends BaseEntity {
     @Column(name = "next_shipment_transition_at")
     private Instant nextShipmentTransitionAt;
 
+    @Column(name = "delivered_at")
+    private Instant deliveredAt;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "return_status", length = 24)
+    private OrderReturnStatus returnStatus;
+
+    @Column(name = "return_reason", length = 500)
+    private String returnReason;
+
+    @Column(name = "return_rejection_reason", length = 500)
+    private String returnRejectionReason;
+
+    @Column(name = "return_requested_at")
+    private Instant returnRequestedAt;
+
     @Column(name = "recipient_name", nullable = false, length = 100)
     private String recipientName;
 
@@ -182,6 +198,51 @@ public class Order extends BaseEntity {
         }
         status = OrderStatus.CANCELLED;
         paymentStatus = PaymentStatus.CANCELLED;
+        if (returnStatus == OrderReturnStatus.REFUND_PENDING) {
+            returnStatus = OrderReturnStatus.REFUNDED;
+            shipmentStatus = ShipmentStatus.RETURNED;
+        }
+    }
+
+    public boolean canReturn(Instant now) {
+        if (groupBuy.getStatus() != GroupBuyStatus.SUCCEEDED || status != OrderStatus.PAID
+                || returnStatus != null) return false;
+        if (shipmentStatus == ShipmentStatus.IN_TRANSIT) return true;
+        return shipmentStatus == ShipmentStatus.DELIVERED && deliveredAt != null
+                && !now.isAfter(deliveredAt.plusSeconds(14L * 24 * 60 * 60));
+    }
+
+    public void requestReturn(String reason, Instant now) {
+        if (!canReturn(now)) throw new IllegalStateException("반품 요청 가능한 주문이 아닙니다.");
+        returnReason = normalizeReason(reason);
+        returnRequestedAt = now;
+        returnStatus = OrderReturnStatus.REQUESTED;
+    }
+
+    public void rejectReturn(String reason) {
+        if (returnStatus != OrderReturnStatus.REQUESTED) {
+            throw new IllegalStateException("심사 대기 중인 반품이 아닙니다.");
+        }
+        returnRejectionReason = normalizeReason(reason);
+        returnStatus = OrderReturnStatus.REJECTED;
+    }
+
+    public void approveReturn() {
+        if (returnStatus != OrderReturnStatus.REQUESTED || status != OrderStatus.PAID
+                || paymentStatus != PaymentStatus.PAID) {
+            throw new IllegalStateException("심사 대기 중인 결제 주문이 아닙니다.");
+        }
+        returnStatus = OrderReturnStatus.REFUND_PENDING;
+        status = OrderStatus.CANCEL_REQUESTED;
+        paymentStatus = PaymentStatus.CANCEL_PENDING;
+        nextShipmentTransitionAt = null;
+    }
+
+    private String normalizeReason(String reason) {
+        if (reason == null || reason.isBlank() || reason.trim().length() > 500) {
+            throw new IllegalArgumentException("반품 사유는 1~500자로 입력해야 합니다.");
+        }
+        return reason.trim();
     }
 
     public boolean canCancel(Instant now) {
@@ -212,6 +273,7 @@ public class Order extends BaseEntity {
             nextShipmentTransitionAt = due.plusSeconds(30);
         } else if (shipmentStatus == ShipmentStatus.IN_TRANSIT) {
             shipmentStatus = ShipmentStatus.DELIVERED;
+            deliveredAt = now;
             nextShipmentTransitionAt = null;
         } else {
             throw new IllegalStateException("배송 상태를 변경할 수 없습니다.");

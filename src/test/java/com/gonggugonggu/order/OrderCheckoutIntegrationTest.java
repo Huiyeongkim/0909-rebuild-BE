@@ -275,6 +275,60 @@ class OrderCheckoutIntegrationTest {
     }
 
     @Test
+    void returnHttpRequiresOwnerOperatorAndValidReasons() throws Exception {
+        Client operator = client(true);
+        Client otherOperator = client(true);
+        Client buyer = client(false);
+        Client otherBuyer = client(false);
+        long groupBuyId = openGroupBuy(operator, 3000);
+        long orderId = id(mvc.perform(post("/group-buys/{id}/orders", groupBuyId)
+                        .session(buyer.session()).header("X-CSRF-TOKEN", buyer.token())
+                        .header("X-Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("quantity", 1, "pointAmount", 3000,
+                                "addressId", address(buyer)))))
+                .andExpect(status().isCreated()).andReturn());
+        jdbc.update("UPDATE group_buys SET status = 'SUCCEEDED' WHERE id = ?", groupBuyId);
+        jdbc.update("UPDATE orders SET shipment_status = 'IN_TRANSIT' WHERE id = ?", orderId);
+        String path = "/orders/" + orderId + "/return";
+        mvc.perform(post(path).session(buyer.session()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"불량\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(path).session(otherBuyer.session()).header("X-CSRF-TOKEN", otherBuyer.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"불량\"}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(post(path).session(buyer.session()).header("X-CSRF-TOKEN", buyer.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"   \"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(path).session(buyer.session()).header("X-CSRF-TOKEN", buyer.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"불량\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.returnStatus").value("REQUESTED"));
+        mvc.perform(post(path).session(buyer.session()).header("X-CSRF-TOKEN", buyer.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"또 요청\"}"))
+                .andExpect(status().isConflict());
+        String rejectPath = "/operator/group-buys/" + groupBuyId + "/orders/" + orderId
+                + "/return/rejection";
+        mvc.perform(post(rejectPath).session(buyer.session()).header("X-CSRF-TOKEN", buyer.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"사유\"}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(rejectPath).session(otherOperator.session())
+                        .header("X-CSRF-TOKEN", otherOperator.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"사유\"}"))
+                .andExpect(status().isNotFound());
+        mvc.perform(post(rejectPath).session(operator.session()).header("X-CSRF-TOKEN", operator.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"  \"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(rejectPath).session(operator.session()).header("X-CSRF-TOKEN", operator.token())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"기준 미충족\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.returnStatus").value("REJECTED"))
+                .andExpect(jsonPath("$.returnRejectionReason").value("기준 미충족"));
+        mvc.perform(post("/operator/group-buys/{groupBuyId}/orders/{orderId}/return/approval",
+                        groupBuyId, orderId).session(operator.session())
+                        .header("X-CSRF-TOKEN", operator.token()))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
     void stockPointAddressAndCsrfRulesAreEnforced() throws Exception {
         Client operator = client(true);
         Client buyer = client(false);

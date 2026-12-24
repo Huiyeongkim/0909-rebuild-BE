@@ -55,6 +55,16 @@
 
 주문 응답의 `cancellable`은 현재 시각과 공동구매·주문·배송 상태를 반영한다. 모집 중 또는 성공 후 배송 `REQUESTED` 단계의 주문 취소 요청은 본인 주문에만 허용한다. 결제 대기 주문은 원격 상태 확인 후 확보 수량·포인트를 해제한다. 결제 완료 주문은 수락 시 현재 결제 수량에서 즉시 제외한다. 포인트 전액 결제는 바로 복원하고 `CANCELLED`가 된다. Toss 결제는 `CANCEL_REQUESTED`/`CANCEL_PENDING`으로 접수한 뒤 30초 간격으로 원격 전액 취소를 확인·재시도한다. 원격 취소가 확정되면 사용 포인트를 한 번 복원하고 `CANCELLED`가 된다. 성공 후 배송 `REQUESTED` 단계에서 취소하면 배송은 `CANCELLED`가 되며 더 진행되지 않는다. 반복 요청은 기존 상태를 반환한다. 취소 처리 중인 주문은 운영자 주문 검색에서 확인할 수 있다.
 
+### 반품·환불 API
+
+| 메서드·경로 | 목적 | 주요 규칙 |
+| --- | --- | --- |
+| `POST /orders/{orderId}/return` | 내 주문 전체 반품 요청 | JSON `reason`(공백 아닌 1~500자); 배송 중 언제든, 배송 완료 후 14일 이내; 주문당 1회; 성공 시 주문 응답 |
+| `POST /operator/group-buys/{groupBuyId}/orders/{orderId}/return/approval` | 반품 승인 | 해당 공동구매 운영자만; 심사 대기 요청만 승인; Toss 환불은 비동기 재시도 가능 |
+| `POST /operator/group-buys/{groupBuyId}/orders/{orderId}/return/rejection` | 반품 반려 | 해당 공동구매 운영자만; JSON `reason`(공백 아닌 1~500자) 필수 |
+
+주문 응답에는 `returnable`, `returnStatus`(`REQUESTED`, `REJECTED`, `REFUND_PENDING`, `REFUNDED` 또는 `null`), `returnReason`, `returnRejectionReason`, `returnRequestedAt`, `deliveredAt`을 포함한다. 다른 회원의 주문과 다른 운영자의 공동구매는 `404`, 허용되지 않은 상태·기한·중복 요청은 `409`, 잘못된 사유는 `400`이다. 반품 승인 시 현재 결제 수량에서 제외하고 배송 진행을 멈춘다. Toss 결제는 `REFUND_PENDING` 상태에서 원격 취소를 재시도하고, 확정 후 사용 포인트 복원과 구매 적립 회수를 한 번만 적용한다. 포인트 전액 결제는 승인 즉시 환불된다.
+
 ## 운영자 API
 
 | 메서드·경로 | 목적 | 주요 규칙 |
@@ -155,6 +165,5 @@
 ## 후속 결정
 
 - 포인트 유효기간.
-- 배송 중·완료 후 반품·환불 요청 정책.
 - 배송지 보존 기간.
 - 응답 스키마, 페이지네이션, 오류 코드와 HTTP 상태 코드.
