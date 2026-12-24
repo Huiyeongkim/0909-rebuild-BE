@@ -4,12 +4,14 @@ import com.gonggugonggu.address.domain.MemberAddress;
 import com.gonggugonggu.address.repository.MemberAddressRepository;
 import com.gonggugonggu.groupbuy.domain.GroupBuy;
 import com.gonggugonggu.groupbuy.domain.GroupBuyStatus;
+import com.gonggugonggu.groupbuy.exception.GroupBuyNotFoundException;
 import com.gonggugonggu.groupbuy.repository.GroupBuyRepository;
 import com.gonggugonggu.groupbuy.service.GroupBuyClosingService;
 import com.gonggugonggu.member.domain.Member;
 import com.gonggugonggu.member.repository.MemberRepository;
 import com.gonggugonggu.notification.repository.OperatorNotificationRepository;
 import com.gonggugonggu.order.domain.OrderStatus;
+import com.gonggugonggu.order.domain.OrderReturnStatus;
 import com.gonggugonggu.order.domain.ShipmentStatus;
 import com.gonggugonggu.order.dto.OrderRequest;
 import com.gonggugonggu.order.dto.OrderResponse;
@@ -18,6 +20,7 @@ import com.gonggugonggu.order.service.OrderExpiryService;
 import com.gonggugonggu.order.service.OrderCancellationService;
 import com.gonggugonggu.order.service.OrderNotFoundException;
 import com.gonggugonggu.order.service.OrderService;
+import com.gonggugonggu.order.service.OrderReturnService;
 import com.gonggugonggu.order.service.ShipmentProgressService;
 import com.gonggugonggu.order.service.ShipmentProgressScheduler;
 import com.gonggugonggu.product.domain.Product;
@@ -68,6 +71,7 @@ class TossConfirmationIntegrationTest {
     @Autowired TossConfirmationService confirmation;
     @Autowired OrderExpiryService expiry;
     @Autowired OrderCancellationService cancellation;
+    @Autowired OrderReturnService returns;
     @Autowired GroupBuyClosingService closing;
     @Autowired ShipmentProgressService shipping;
     @Autowired ShipmentProgressScheduler shipmentScheduler;
@@ -316,6 +320,99 @@ class TossConfirmationIntegrationTest {
         assertThat(members.findByEmail(pending.email()).orElseThrow().getPointBalance()).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions WHERE event_key = ?",
                 Long.class, "purchase-reward:" + pending.order().id())).isZero();
+    }
+
+    @Test
+    void deliveredMixedPaymentReturnRefundsAndReversesEarnedPointsOnlyOnce() {
+        Pending pending = pending(1000);
+        confirmation.confirm(pending.email(), pending.order().id(),
+                new TossConfirmationRequest("payment-return", pending.order().tossOrderId(), 9000L));
+        Instant afterEnd = Instant.now().plusSeconds(3601);
+        closing.process(pending.groupBuyId(), afterEnd);
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(30));
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(60));
+        assertThat(members.findByEmail(pending.email()).orElseThrow().getPointBalance()).isEqualTo(2090);
+
+        Long orderId = pending.order().id();
+        String operatorEmail = operatorEmail(pending.groupBuyId());
+        assertThat(returns.request(pending.email(), orderId, "  상품 불량  ").returnStatus())
+                .isEqualTo(OrderReturnStatus.REQUESTED);
+        assertThatThrownBy(() -> returns.request(pending.email(), orderId, "다시 요청"))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> returns.approve("other@example.com", pending.groupBuyId(), orderId))
+                .isInstanceOf(GroupBuyNotFoundException.class);
+        assertThat(returns.approve(operatorEmail, pending.groupBuyId(), orderId).returnStatus())
+                .isEqualTo(OrderReturnStatus.REFUND_PENDING);
+        assertThat(groupBuys.findById(pending.groupBuyId()).orElseThrow().getPaidQuantity()).isZero();
+        assertThat(members.findByEmail(pending.email()).orElseThrow().getPointBalance()).isEqualTo(2090);
+        toss.timeoutAfterCancel = true;
+        assertThatThrownBy(() -> cancellation.retry(orderId)).isInstanceOf(TossUnavailableException.class);
+        assertThat(checkout.getMine(pending.email(), orderId).returnStatus())
+                .isEqualTo(OrderReturnStatus.REFUND_PENDING);
+        assertThat(members.findByEmail(pending.email()).orElseThrow().getPointBalance()).isEqualTo(2090);
+        toss.timeoutAfterCancel = false;
+        cancellation.retry(orderId);
+        cancellation.retry(orderId);
+        OrderResponse refunded = checkout.getMine(pending.email(), orderId);
+        assertThat(refunded.returnStatus()).isEqualTo(OrderReturnStatus.REFUNDED);
+        assertThat(refunded.shipmentStatus()).isEqualTo(ShipmentStatus.RETURNED);
+        assertThat(refunded.status()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(members.findByEmail(pending.email()).orElseThrow().getPointBalance()).isEqualTo(3000);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions WHERE event_key = ?",
+                Long.class, "order-refund:" + orderId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT amount FROM point_transactions WHERE event_key = ?",
+                Long.class, "purchase-reward-reversal:" + orderId)).isEqualTo(-90);
+        assertThat(toss.cancelCalls).isEqualTo(1);
+    }
+
+    @Test
+    void rejectedReturnCannotBeRequestedAgainAndDeliveredDeadlineIsEnforced() {
+        Pending pending = pending(3000, 1, 3000);
+        Instant afterEnd = Instant.now().plusSeconds(3601);
+        closing.process(pending.groupBuyId(), afterEnd);
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(30));
+        String operatorEmail = operatorEmail(pending.groupBuyId());
+        returns.request(pending.email(), pending.order().id(), "크기가 다름");
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(60));
+        assertThat(returns.reject(operatorEmail, pending.groupBuyId(), pending.order().id(),
+                "  반품 기준 미충족  ").returnRejectionReason()).isEqualTo("반품 기준 미충족");
+        assertThatThrownBy(() -> returns.request(pending.email(), pending.order().id(), "재요청"))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(members.findByEmail(pending.email()).orElseThrow().getPointBalance()).isZero();
+
+        Pending expired = pending(3000, 1, 3000);
+        Instant end = Instant.now().plusSeconds(3601);
+        closing.process(expired.groupBuyId(), end);
+        shipping.advance(expired.order().id(), end.plusSeconds(30));
+        shipping.advance(expired.order().id(), end.plusSeconds(60));
+        jdbc.update("UPDATE orders SET delivered_at = ? WHERE id = ?",
+                java.sql.Timestamp.from(Instant.now().minusSeconds(15L * 24 * 60 * 60)), expired.order().id());
+        assertThatThrownBy(() -> returns.request(expired.email(), expired.order().id(), "늦은 요청"))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void pointOnlyReturnRefundsImmediately() {
+        Pending pending = pending(3000, 1, 3000);
+        Instant afterEnd = Instant.now().plusSeconds(3601);
+        closing.process(pending.groupBuyId(), afterEnd);
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(30));
+        returns.request(pending.email(), pending.order().id(), "상품 불량");
+        String operatorEmail = operatorEmail(pending.groupBuyId());
+        OrderResponse refunded = returns.approve(operatorEmail, pending.groupBuyId(), pending.order().id());
+        assertThat(refunded.returnStatus()).isEqualTo(OrderReturnStatus.REFUNDED);
+        assertThat(refunded.shipmentStatus()).isEqualTo(ShipmentStatus.RETURNED);
+        assertThat(members.findByEmail(pending.email()).orElseThrow().getPointBalance()).isEqualTo(3000);
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(60));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions WHERE event_key = ?",
+                Long.class, "order-refund:" + pending.order().id())).isEqualTo(1);
+    }
+
+    private String operatorEmail(Long groupBuyId) {
+        return jdbc.queryForObject("SELECT m.email FROM members m "
+                + "JOIN products p ON p.owner_id = m.id "
+                + "JOIN group_buys g ON g.product_id = p.id WHERE g.id = ?",
+                String.class, groupBuyId);
     }
 
     private Pending pending(long pointAmount) {

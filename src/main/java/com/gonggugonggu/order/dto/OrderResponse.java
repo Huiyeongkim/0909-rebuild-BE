@@ -2,6 +2,7 @@ package com.gonggugonggu.order.dto;
 
 import com.gonggugonggu.order.domain.Order;
 import com.gonggugonggu.order.domain.OrderStatus;
+import com.gonggugonggu.order.domain.OrderReturnStatus;
 import com.gonggugonggu.order.domain.PaymentStatus;
 import com.gonggugonggu.order.domain.ShipmentStatus;
 
@@ -12,6 +13,8 @@ public record OrderResponse(Long id, Long groupBuyId, String productName, String
                             long tossAmount, String tossOrderId, OrderStatus status,
                             PaymentStatus paymentStatus, Instant paymentExpiresAt, boolean cancellable,
                             ShipmentStatus shipmentStatus, Instant nextShipmentTransitionAt,
+                            Instant deliveredAt, boolean returnable, OrderReturnStatus returnStatus,
+                            String returnReason, String returnRejectionReason, Instant returnRequestedAt,
                             ShippingAddressResponse shippingAddress, Instant createdAt, Instant updatedAt) {
     public static OrderResponse from(Order order) {
         String thumbnailUrl = order.getThumbnailImageId() == null ? null
@@ -23,6 +26,8 @@ public record OrderResponse(Long id, Long groupBuyId, String productName, String
                 order.getStatus(), order.getPaymentStatus(), order.getPaymentExpiresAt(),
                 order.canCancel(Instant.now()),
                 order.getShipmentStatus(), order.getNextShipmentTransitionAt(),
+                order.getDeliveredAt(), order.canReturn(Instant.now()), order.getReturnStatus(),
+                order.getReturnReason(), order.getReturnRejectionReason(), order.getReturnRequestedAt(),
                 ShippingAddressResponse.from(order),
                 order.getCreatedAt(), order.getUpdatedAt());
     }

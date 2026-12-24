@@ -2,6 +2,8 @@ package com.gonggugonggu.order.controller;
 
 import com.gonggugonggu.order.dto.OrderRequest;
 import com.gonggugonggu.order.dto.OrderResponse;
+import com.gonggugonggu.order.dto.OrderReturnReasonRequest;
+import com.gonggugonggu.order.service.OrderReturnService;
 import com.gonggugonggu.order.service.OrderService;
 import com.gonggugonggu.order.service.OrderCancellationService;
 import com.gonggugonggu.payment.TossConfirmationRequest;
@@ -25,12 +27,14 @@ public class OrderController {
     private final OrderService service;
     private final TossConfirmationService toss;
     private final OrderCancellationService cancellation;
+    private final OrderReturnService returns;
 
     public OrderController(OrderService service, TossConfirmationService toss,
-                           OrderCancellationService cancellation) {
+                           OrderCancellationService cancellation, OrderReturnService returns) {
         this.service = service;
         this.toss = toss;
         this.cancellation = cancellation;
+        this.returns = returns;
     }
 
     @PostMapping("/group-buys/{groupBuyId}/orders")
@@ -56,6 +60,12 @@ public class OrderController {
     public OrderResponse confirm(Authentication authentication, @PathVariable Long orderId,
                                  @Valid @RequestBody TossConfirmationRequest request) {
         return toss.confirm(authentication.getName(), orderId, request);
+    }
+
+    @PostMapping("/orders/{orderId}/return")
+    public OrderResponse requestReturn(Authentication authentication, @PathVariable Long orderId,
+                                       @Valid @RequestBody OrderReturnReasonRequest request) {
+        return returns.request(authentication.getName(), orderId, request.reason());
     }
 
     @PostMapping("/orders/{orderId}/cancellation")

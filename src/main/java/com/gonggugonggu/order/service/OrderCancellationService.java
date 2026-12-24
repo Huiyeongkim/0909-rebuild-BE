@@ -7,6 +7,7 @@ import com.gonggugonggu.member.domain.Member;
 import com.gonggugonggu.member.repository.MemberRepository;
 import com.gonggugonggu.order.domain.Order;
 import com.gonggugonggu.order.domain.OrderStatus;
+import com.gonggugonggu.order.domain.OrderReturnStatus;
 import com.gonggugonggu.order.dto.OrderResponse;
 import com.gonggugonggu.order.repository.OrderRepository;
 import com.gonggugonggu.payment.OrderPaymentSettlement;
@@ -105,7 +106,10 @@ public class OrderCancellationService {
                 .orElseThrow(TossUnavailableException::new);
         validateRemote(order, remote);
         if ("DONE".equals(remote.status())) {
-            remote = toss.cancel(order.getPaymentKey(), "공동구매 주문 취소", "cancel-" + order.getId());
+            remote = toss.cancel(order.getPaymentKey(),
+                    order.getReturnStatus() == OrderReturnStatus.REFUND_PENDING
+                            ? "공동구매 반품 환불" : "공동구매 주문 취소",
+                    "cancel-" + order.getId());
             validateRemote(order, remote);
         }
         if (!"CANCELED".equals(remote.status())) {
@@ -140,11 +144,18 @@ public class OrderCancellationService {
         }
     }
 
-    private void complete(Order order, Member member) {
+    void complete(Order order, Member member) {
+        boolean returning = order.getReturnStatus() == OrderReturnStatus.REFUND_PENDING;
         order.completeCancellation();
         if (order.getPointAmount() > 0) {
             member.refundPoints(order.getPointAmount());
             points.save(PointTransaction.orderRefund(member, order.getId(), order.getPointAmount()));
+        }
+        if (returning) {
+            points.findByEventKey("purchase-reward:" + order.getId()).ifPresent(reward -> {
+                member.revokePurchasePoints(reward.getAmount());
+                points.save(PointTransaction.purchaseRewardReversal(member, order.getId(), reward.getAmount()));
+            });
         }
     }
 }
