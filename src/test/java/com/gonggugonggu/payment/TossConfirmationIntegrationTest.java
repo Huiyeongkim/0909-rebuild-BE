@@ -83,6 +83,7 @@ class TossConfirmationIntegrationTest {
     void reset() {
         toss.payments.clear();
         toss.confirmCalls = 0;
+        toss.rateLimitedBeforeConfirm = false;
         toss.timeoutAfterConfirm = false;
         toss.timeoutAfterCancel = false;
         toss.cancelCalls = 0;
@@ -124,6 +125,31 @@ class TossConfirmationIntegrationTest {
         assertThat(confirmation.confirm(pending.email(), pending.order().id(), request).status())
                 .isEqualTo(OrderStatus.PAID);
         assertThat(toss.confirmCalls).isEqualTo(1);
+    }
+
+    @Test
+    void rateLimitedConfirmationPreservesPendingOrderAndReconcilesRemoteSuccess() {
+        Pending pending = pending(1000);
+        TossConfirmationRequest request = new TossConfirmationRequest("payment-rate-limited",
+                pending.order().tossOrderId(), 9000L);
+        toss.rateLimitedBeforeConfirm = true;
+
+        assertThatThrownBy(() -> confirmation.confirm(pending.email(), pending.order().id(), request))
+                .isInstanceOf(TossUnavailableException.class);
+        assertThat(orders.findById(pending.order().id()).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.PAYMENT_PENDING);
+        assertThat(groupBuys.findById(pending.groupBuyId()).orElseThrow().getReservedQuantity())
+                .isEqualTo(1);
+        assertThat(members.findByEmail(pending.email()).orElseThrow().getReservedPoints())
+                .isEqualTo(1000);
+
+        toss.rateLimitedBeforeConfirm = false;
+        toss.payments.put(pending.order().tossOrderId(),
+                new TossPayment(request.paymentKey(), request.tossOrderId(), request.amount(), "DONE"));
+        assertThat(confirmation.confirm(pending.email(), pending.order().id(), request).status())
+                .isEqualTo(OrderStatus.PAID);
+        assertThat(toss.confirmCalls).isEqualTo(1);
+        assertThat(notifications.existsByEventKey("ORDER_PAID-" + pending.order().id())).isTrue();
     }
 
     @Test
@@ -460,6 +486,7 @@ class TossConfirmationIntegrationTest {
     static class FakeTossGateway implements TossGateway {
         final Map<String, TossPayment> payments = new HashMap<>();
         int confirmCalls;
+        boolean rateLimitedBeforeConfirm;
         boolean timeoutAfterConfirm;
         boolean timeoutAfterCancel;
         int cancelCalls;
@@ -468,6 +495,7 @@ class TossConfirmationIntegrationTest {
         public TossPayment confirm(String paymentKey, String orderId, long amount, String idempotencyKey) {
             assertThat(idempotencyKey).startsWith("confirm-");
             confirmCalls++;
+            if (rateLimitedBeforeConfirm) throw new TossUnavailableException();
             TossPayment payment = new TossPayment(paymentKey, orderId, amount, "DONE");
             payments.put(orderId, payment);
             if (timeoutAfterConfirm) throw new TossUnavailableException();

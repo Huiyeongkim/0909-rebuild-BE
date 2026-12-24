@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -75,5 +76,35 @@ class TossHttpGatewayTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new TossHttpGateway("live_gsk_example", "http://127.0.0.1:1"))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void treatsRateLimitAsTemporaryFailureWithoutChangingPermanentRejections() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicInteger status = new AtomicInteger(429);
+        server.createContext("/v1/payments", exchange -> {
+            exchange.getRequestBody().close();
+            exchange.sendResponseHeaders(status.get(), -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            TossHttpGateway gateway = new TossHttpGateway("test_sk_example",
+                    "http://127.0.0.1:" + server.getAddress().getPort());
+            assertThatThrownBy(() -> gateway.confirm("payment-1", "order-1", 9000, "confirm-1"))
+                    .isInstanceOf(TossUnavailableException.class);
+            assertThatThrownBy(() -> gateway.cancel("payment-1", "고객 주문 취소", "cancel-1"))
+                    .isInstanceOf(TossUnavailableException.class);
+            assertThatThrownBy(() -> gateway.findByOrderId("order-1"))
+                    .isInstanceOf(TossUnavailableException.class);
+
+            status.set(400);
+            assertThatThrownBy(() -> gateway.confirm("payment-1", "order-1", 9000, "confirm-1"))
+                    .isInstanceOf(TossPaymentException.class);
+            assertThatThrownBy(() -> gateway.cancel("payment-1", "고객 주문 취소", "cancel-1"))
+                    .isInstanceOf(TossPaymentException.class);
+        } finally {
+            server.stop(0);
+        }
     }
 }
