@@ -1,0 +1,33 @@
+package com.gonggugonggu.order.controller;
+
+import com.gonggugonggu.auth.dto.ApiError;
+import com.gonggugonggu.groupbuy.exception.GroupBuyNotFoundException;
+import com.gonggugonggu.order.service.OrderNotFoundException;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingRequestHeaderException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+
+@RestControllerAdvice(assignableTypes = {OrderController.class, OperatorOrderController.class})
+public class OrderExceptionHandler {
+    @ExceptionHandler({OrderNotFoundException.class, GroupBuyNotFoundException.class})
+    ResponseEntity<ApiError> notFound() {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(new ApiError("ORDER_NOT_FOUND", "주문을 찾을 수 없습니다."));
+    }
+
+    @ExceptionHandler(IllegalStateException.class)
+    ResponseEntity<ApiError> conflict() {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new ApiError("ORDER_CONFLICT", "주문 상태, 수량 또는 포인트를 확인해 주세요."));
+    }
+
+    @ExceptionHandler({IllegalArgumentException.class, MethodArgumentNotValidException.class,
+            MethodArgumentTypeMismatchException.class, MissingRequestHeaderException.class})
+    ResponseEntity<ApiError> invalid() {
+        return ResponseEntity.badRequest().body(new ApiError("INVALID_REQUEST", "주문 입력 값이 올바르지 않습니다."));
+    }
+}

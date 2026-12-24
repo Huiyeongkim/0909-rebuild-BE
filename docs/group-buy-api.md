@@ -45,7 +45,9 @@
 | `GET /me/points` | 사용 가능·확보 중 포인트 조회 | 본인 잔액만 조회 |
 | `GET /me/point-transactions` | 포인트 적립·사용·복원 이력 조회 | 본인 이력만 조회 |
 
-포인트 조회 응답은 `balance`, `availablePoints`, `reservedPoints`를 반환한다. 거래 이력은 `page`(0부터), `size`(1~50, 기본 20)로 조회하며 각 항목은 `id`, `type`, 부호 있는 `amount`, `createdAt`을 포함한다. 가입 직후에는 3,000점 적립 이력 한 건이 표시되고, 주문 결제 흐름이 연결되기 전에는 확보 포인트가 0이다.
+주문 생성은 `quantity`, `pointAmount`, `addressId` JSON과 8~100자의 `X-Idempotency-Key` 헤더를 받는다. 같은 회원이 같은 키와 동일한 주문 값으로 재요청하면 기존 주문을 반환하고, 값이 다르면 `409`를 반환한다. 서버는 공동구매의 공개 상태·모집 기간·최대 수량, 본인 배송지, 사용 가능 포인트를 검증한다. 주문에는 가격·상품 이름·대표 이미지 ID·배송지 사본을 저장한다. Toss 결제액이 있으면 `PAYMENT_PENDING`/`PENDING` 상태와 10분 만료 시각을 반환하고 수량·포인트를 확보한다. 포인트 전액 결제는 즉시 `PAID`/`PAID`로 바꾸고 포인트 사용 이력을 남긴다. 만료된 결제 대기 주문은 주기적으로 `EXPIRED`가 되며 확보 수량·포인트를 해제한다. `GET /me/orders`와 운영자 주문 검색은 `page`(0부터), `size`(1~50, 기본 20)의 최신순 페이지 응답이다. 운영자 검색은 선택 필터 `orderId`, `status`를 지원한다.
+
+포인트 조회 응답은 `balance`, `availablePoints`, `reservedPoints`를 반환한다. 거래 이력은 `page`(0부터), `size`(1~50, 기본 20)로 조회하며 각 항목은 `id`, `type`, 부호 있는 `amount`, `createdAt`을 포함한다. 가입 직후에는 3,000점 적립 이력 한 건이 표시된다.
 
 ## 운영자 API
 

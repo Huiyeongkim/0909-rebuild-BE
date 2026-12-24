@@ -50,4 +50,11 @@ public class PointTransaction extends BaseEntity {
         }
         return new PointTransaction(member, "signup-bonus:" + member.getId(), "SIGNUP_BONUS", amount);
     }
+
+    public static PointTransaction orderSpend(Member member, Long orderId, long amount) {
+        if (orderId == null || amount <= 0) {
+            throw new IllegalArgumentException("포인트 사용 금액이 올바르지 않습니다.");
+        }
+        return new PointTransaction(member, "order-spend:" + orderId, "ORDER_SPEND", -amount);
+    }
 }

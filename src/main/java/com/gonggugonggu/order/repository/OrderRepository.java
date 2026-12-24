@@ -1,0 +1,46 @@
+package com.gonggugonggu.order.repository;
+
+import com.gonggugonggu.order.domain.Order;
+import com.gonggugonggu.order.domain.OrderStatus;
+import com.gonggugonggu.order.domain.PaymentStatus;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+public interface OrderRepository extends JpaRepository<Order, Long> {
+    @EntityGraph(attributePaths = "groupBuy")
+    Optional<Order> findByMemberEmailAndIdempotencyKey(String email, String key);
+
+    @EntityGraph(attributePaths = "groupBuy")
+    Optional<Order> findByIdAndMemberEmail(Long id, String email);
+
+    @EntityGraph(attributePaths = "groupBuy")
+    Page<Order> findByMemberEmail(String email, Pageable pageable);
+
+    @EntityGraph(attributePaths = "groupBuy")
+    @Query("select o from PurchaseOrder o where o.groupBuy.id = :groupBuyId "
+            + "and o.groupBuy.product.owner.email = :email "
+            + "and (:orderId is null or o.id = :orderId) "
+            + "and (:status is null or o.status = :status)")
+    Page<Order> searchOwned(@Param("email") String email, @Param("groupBuyId") Long groupBuyId,
+                            @Param("orderId") Long orderId, @Param("status") OrderStatus status,
+                            Pageable pageable);
+
+    @Query("select o.id from PurchaseOrder o where o.paymentStatus = :status "
+            + "and o.paymentExpiresAt <= :now order by o.paymentExpiresAt")
+    List<Long> findExpiredIds(@Param("status") PaymentStatus status, @Param("now") Instant now,
+                              Pageable pageable);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from PurchaseOrder o where o.id = :id")
+    Optional<Order> findWithLockById(@Param("id") Long id);
+}

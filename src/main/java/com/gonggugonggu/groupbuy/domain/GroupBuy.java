@@ -47,6 +47,9 @@ public class GroupBuy extends BaseEntity {
     @Column(name = "paid_quantity", nullable = false)
     private int paidQuantity;
 
+    @Column(name = "reserved_quantity", nullable = false)
+    private int reservedQuantity;
+
     @Column(name = "final_paid_quantity")
     private Integer finalPaidQuantity;
 
@@ -98,6 +101,32 @@ public class GroupBuy extends BaseEntity {
             throw new IllegalStateException("모집 기간에만 공개할 수 있습니다.");
         }
         status = GroupBuyStatus.OPEN;
+    }
+
+    public void reserve(int quantity, Instant now) {
+        if (quantity < 1 || status != GroupBuyStatus.OPEN
+                || now.isBefore(startsAt) || !now.isBefore(endsAt)) {
+            throw new IllegalStateException("모집 중인 공동구매가 아닙니다.");
+        }
+        if ((long) paidQuantity + reservedQuantity + quantity > maxQuantity) {
+            throw new IllegalStateException("최대 판매 수량을 초과합니다.");
+        }
+        reservedQuantity = Math.addExact(reservedQuantity, quantity);
+    }
+
+    public void confirmReservation(int quantity) {
+        if (quantity < 1 || reservedQuantity < quantity) {
+            throw new IllegalStateException("확보 수량이 올바르지 않습니다.");
+        }
+        reservedQuantity -= quantity;
+        paidQuantity = Math.addExact(paidQuantity, quantity);
+    }
+
+    public void releaseReservation(int quantity) {
+        if (quantity < 1 || reservedQuantity < quantity) {
+            throw new IllegalStateException("확보 수량이 올바르지 않습니다.");
+        }
+        reservedQuantity -= quantity;
     }
 
     private void changeDetails(String title, long unitPrice, int targetQuantity,

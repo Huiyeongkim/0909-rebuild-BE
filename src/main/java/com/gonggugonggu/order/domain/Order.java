@@ -1,0 +1,148 @@
+package com.gonggugonggu.order.domain;
+
+import com.gonggugonggu.address.domain.MemberAddress;
+import com.gonggugonggu.common.entity.BaseEntity;
+import com.gonggugonggu.groupbuy.domain.GroupBuy;
+import com.gonggugonggu.member.domain.Member;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+import java.time.Instant;
+import java.util.UUID;
+
+@Entity(name = "PurchaseOrder")
+@Table(name = "orders")
+@Getter
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class Order extends BaseEntity {
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "member_id", nullable = false)
+    private Member member;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "group_buy_id", nullable = false)
+    private GroupBuy groupBuy;
+
+    @Column(name = "idempotency_key", nullable = false, length = 100)
+    private String idempotencyKey;
+
+    @Column(name = "toss_order_id", nullable = false, length = 64)
+    private String tossOrderId;
+
+    @Column(name = "address_id", nullable = false)
+    private Long addressId;
+
+    @Column(name = "product_name", nullable = false, length = 120)
+    private String productName;
+
+    @Column(name = "thumbnail_image_id")
+    private Long thumbnailImageId;
+
+    @Column(name = "unit_price", nullable = false)
+    private long unitPrice;
+
+    @Column(nullable = false)
+    private int quantity;
+
+    @Column(name = "total_price", nullable = false)
+    private long totalPrice;
+
+    @Column(name = "point_amount", nullable = false)
+    private long pointAmount;
+
+    @Column(name = "toss_amount", nullable = false)
+    private long tossAmount;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 24)
+    private OrderStatus status;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payment_status", nullable = false, length = 24)
+    private PaymentStatus paymentStatus;
+
+    @Column(name = "payment_expires_at", nullable = false)
+    private Instant paymentExpiresAt;
+
+    @Column(name = "recipient_name", nullable = false, length = 100)
+    private String recipientName;
+
+    @Column(nullable = false, length = 30)
+    private String phone;
+
+    @Column(name = "postal_code", nullable = false, length = 20)
+    private String postalCode;
+
+    @Column(name = "address_line1", nullable = false, length = 255)
+    private String addressLine1;
+
+    @Column(name = "address_line2", length = 255)
+    private String addressLine2;
+
+    private Order(Member member, GroupBuy groupBuy, MemberAddress address, String idempotencyKey,
+                  Long thumbnailImageId, int quantity, long totalPrice, long pointAmount, Instant now) {
+        this.member = member;
+        this.groupBuy = groupBuy;
+        this.idempotencyKey = idempotencyKey;
+        this.tossOrderId = "gonggu-" + UUID.randomUUID();
+        this.addressId = address.getId();
+        this.productName = groupBuy.getProduct().getName();
+        this.thumbnailImageId = thumbnailImageId;
+        this.unitPrice = groupBuy.getUnitPrice();
+        this.quantity = quantity;
+        this.totalPrice = totalPrice;
+        this.pointAmount = pointAmount;
+        this.tossAmount = totalPrice - pointAmount;
+        this.status = OrderStatus.PAYMENT_PENDING;
+        this.paymentStatus = PaymentStatus.PENDING;
+        this.paymentExpiresAt = now.plusSeconds(600);
+        this.recipientName = address.getRecipientName();
+        this.phone = address.getPhone();
+        this.postalCode = address.getPostalCode();
+        this.addressLine1 = address.getAddressLine1();
+        this.addressLine2 = address.getAddressLine2();
+    }
+
+    public static Order create(Member member, GroupBuy groupBuy, MemberAddress address, String idempotencyKey,
+                               Long thumbnailImageId, int quantity, long totalPrice, long pointAmount, Instant now) {
+        return new Order(member, groupBuy, address, idempotencyKey, thumbnailImageId,
+                quantity, totalPrice, pointAmount, now);
+    }
+
+    public void markPaid() {
+        if (status != OrderStatus.PAYMENT_PENDING || paymentStatus != PaymentStatus.PENDING) {
+            throw new IllegalStateException("결제 대기 주문이 아닙니다.");
+        }
+        status = OrderStatus.PAID;
+        paymentStatus = PaymentStatus.PAID;
+    }
+
+    public void markExpired() {
+        if (status != OrderStatus.PAYMENT_PENDING || paymentStatus != PaymentStatus.PENDING) {
+            throw new IllegalStateException("결제 대기 주문이 아닙니다.");
+        }
+        status = OrderStatus.EXPIRED;
+        paymentStatus = PaymentStatus.EXPIRED;
+    }
+
+    public boolean matches(Long groupBuyId, int quantity, long pointAmount, Long addressId) {
+        return groupBuy.getId().equals(groupBuyId) && this.quantity == quantity
+                && this.pointAmount == pointAmount && this.addressId.equals(addressId);
+    }
+}
