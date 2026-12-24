@@ -51,7 +51,7 @@ public class OrderCancellationService {
             return OrderResponse.from(order);
         }
         if (!order.canCancel(Instant.now())) {
-            throw new IllegalStateException("모집 중인 주문만 취소할 수 있습니다.");
+            throw new IllegalStateException("취소 가능한 주문 상태가 아닙니다.");
         }
         if (order.getStatus() == OrderStatus.PAYMENT_PENDING) {
             TossPayment remote = order.getTossAmount() > 0 && toss.configured()
@@ -82,6 +82,7 @@ public class OrderCancellationService {
         }
         groupBuy.cancelPaidQuantity(order.getQuantity());
         order.requestCancellation();
+        if (groupBuy.getStatus() == GroupBuyStatus.SUCCEEDED) order.cancelRequestedShipment();
         if (order.getTossAmount() == 0) {
             Member member = members.findWithLockByEmail(email).orElseThrow();
             complete(order, member);

@@ -84,6 +84,13 @@ public class Order extends BaseEntity {
     @Column(name = "payment_key", length = 200, unique = true)
     private String paymentKey;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "shipment_status", length = 24)
+    private ShipmentStatus shipmentStatus;
+
+    @Column(name = "next_shipment_transition_at")
+    private Instant nextShipmentTransitionAt;
+
     @Column(name = "recipient_name", nullable = false, length = 100)
     private String recipientName;
 
@@ -178,8 +185,45 @@ public class Order extends BaseEntity {
     }
 
     public boolean canCancel(Instant now) {
+        if (groupBuy.getStatus() == GroupBuyStatus.SUCCEEDED) {
+            return status == OrderStatus.PAID && shipmentStatus == ShipmentStatus.REQUESTED;
+        }
         return groupBuy.getStatus() == GroupBuyStatus.OPEN && now.isBefore(groupBuy.getEndsAt())
                 && (status == OrderStatus.PAYMENT_PENDING || status == OrderStatus.PAID);
+    }
+
+    public void requestShipment(Instant now) {
+        if (groupBuy.getStatus() != GroupBuyStatus.SUCCEEDED || status != OrderStatus.PAID
+                || shipmentStatus != null) {
+            throw new IllegalStateException("배송을 시작할 주문이 아닙니다.");
+        }
+        shipmentStatus = ShipmentStatus.REQUESTED;
+        nextShipmentTransitionAt = now.plusSeconds(30);
+    }
+
+    public void advanceShipment(Instant now) {
+        if (groupBuy.getStatus() != GroupBuyStatus.SUCCEEDED || status != OrderStatus.PAID
+                || nextShipmentTransitionAt == null || now.isBefore(nextShipmentTransitionAt)) {
+            throw new IllegalStateException("배송 상태를 변경할 수 없습니다.");
+        }
+        if (shipmentStatus == ShipmentStatus.REQUESTED) {
+            Instant due = nextShipmentTransitionAt;
+            shipmentStatus = ShipmentStatus.IN_TRANSIT;
+            nextShipmentTransitionAt = due.plusSeconds(30);
+        } else if (shipmentStatus == ShipmentStatus.IN_TRANSIT) {
+            shipmentStatus = ShipmentStatus.DELIVERED;
+            nextShipmentTransitionAt = null;
+        } else {
+            throw new IllegalStateException("배송 상태를 변경할 수 없습니다.");
+        }
+    }
+
+    public void cancelRequestedShipment() {
+        if (shipmentStatus != ShipmentStatus.REQUESTED) {
+            throw new IllegalStateException("배송 요청 단계가 아닙니다.");
+        }
+        shipmentStatus = ShipmentStatus.CANCELLED;
+        nextShipmentTransitionAt = null;
     }
 
     public boolean matches(Long groupBuyId, int quantity, long pointAmount, Long addressId) {
