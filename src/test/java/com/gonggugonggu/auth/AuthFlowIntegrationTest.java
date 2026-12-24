@@ -2,6 +2,8 @@ package com.gonggugonggu.auth;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.gonggugonggu.member.domain.Member;
+import com.gonggugonggu.member.repository.MemberRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -12,10 +14,12 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
@@ -50,6 +54,9 @@ class AuthFlowIntegrationTest {
     @Autowired
     JdbcTemplate jdbc;
 
+    @Autowired
+    MemberRepository members;
+
     @Test
     void signupAppliesMigrationAndAwardsPointsOnlyOnce() throws Exception {
         Client client = csrfClient();
@@ -76,6 +83,30 @@ class AuthFlowIntegrationTest {
                 + "(SELECT id FROM members WHERE email = ?)", Integer.class, email)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE version = '1' "
                 + "AND success = 1", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history WHERE version = '2' "
+                + "AND success = 1", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM members WHERE email = ? AND created_at IS NOT NULL "
+                + "AND updated_at IS NOT NULL", Integer.class, email)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions WHERE member_id = "
+                + "(SELECT id FROM members WHERE email = ?) AND created_at IS NOT NULL "
+                + "AND updated_at IS NOT NULL", Integer.class, email)).isEqualTo(1);
+    }
+
+    @Test
+    @Transactional
+    void baseEntityUpdatesTimestampWhenMemberChanges() throws InterruptedException {
+        Member member = members.saveAndFlush(Member.register(
+                "timestamp-" + UUID.randomUUID() + "@example.com", "test-hash"));
+        Instant createdAt = member.getCreatedAt();
+        Instant firstUpdatedAt = member.getUpdatedAt();
+        assertThat(firstUpdatedAt).isEqualTo(createdAt);
+
+        Thread.sleep(5);
+        member.creditSignupPoints(1);
+        members.flush();
+
+        assertThat(member.getCreatedAt()).isEqualTo(createdAt);
+        assertThat(member.getUpdatedAt()).isAfter(firstUpdatedAt);
     }
 
     @Test

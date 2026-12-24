@@ -1,5 +1,6 @@
 package com.gonggugonggu.member.domain;
 
+import com.gonggugonggu.common.entity.BaseEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -9,11 +10,9 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
-import java.time.Instant;
-
 @Entity
 @Table(name = "members")
-public class Member {
+public class Member extends BaseEntity {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -31,21 +30,17 @@ public class Member {
     @Column(name = "point_balance", nullable = false)
     private long pointBalance;
 
-    @Column(name = "created_at", nullable = false)
-    private Instant createdAt;
-
     protected Member() {
     }
 
-    private Member(String email, String passwordHash, Instant createdAt) {
+    private Member(String email, String passwordHash) {
         this.email = email;
         this.passwordHash = passwordHash;
         this.role = MemberRole.MEMBER;
-        this.createdAt = createdAt;
     }
 
-    public static Member register(String email, String passwordHash, Instant createdAt) {
-        return new Member(email, passwordHash, createdAt);
+    public static Member register(String email, String passwordHash) {
+        return new Member(email, passwordHash);
     }
 
     public void creditSignupPoints(long amount) {

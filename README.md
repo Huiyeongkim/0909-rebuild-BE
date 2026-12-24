@@ -44,7 +44,7 @@ set +a
 
 ## DB 스키마 변경
 
-Flyway가 애플리케이션 시작 시 `src/main/resources/db/migration/`의 버전 SQL을 순서대로 적용한다. `V1`은 회원과 가입 포인트 이력 테이블을 생성한다.
+Flyway가 애플리케이션 시작 시 `src/main/resources/db/migration/`의 버전 SQL을 순서대로 적용한다. `V1`은 회원과 가입 포인트 이력 테이블을 생성한다. `V2`는 기존 행의 생성 시각으로 수정 시각을 채우고 두 테이블에 `updated_at`을 추가한다. JPA 엔티티는 공통 `BaseEntity`를 상속해 생성·수정 시각을 관리한다.
 
 한 번 DB에 적용한 버전 SQL은 수정하지 않고, 변경이 필요하면 다음 버전 SQL을 추가한다. 새 SQL을 추가한 뒤에는 로컬 MySQL에서 애플리케이션을 시작해 적용 결과와 `/actuator/health`를 확인한다. 현재 CI는 MySQL Testcontainers 테스트로 `V1` 적용도 검증한다.
 

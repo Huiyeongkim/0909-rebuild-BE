@@ -13,7 +13,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
 import java.util.Locale;
 
 @Service
@@ -44,15 +43,14 @@ public class SignupService {
             throw new DuplicateEmailException();
         }
 
-        Instant now = Instant.now();
-        Member member = Member.register(normalizedEmail, passwordEncoder.encode(rawPassword), now);
+        Member member = Member.register(normalizedEmail, passwordEncoder.encode(rawPassword));
         try {
             members.saveAndFlush(member);
         } catch (DataIntegrityViolationException exception) {
             throw new DuplicateEmailException();
         }
         member.creditSignupPoints(signupBonus);
-        pointTransactions.save(PointTransaction.signupBonus(member, signupBonus, now));
+        pointTransactions.save(PointTransaction.signupBonus(member, signupBonus));
         return member;
     }
 }
