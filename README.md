@@ -52,7 +52,7 @@ Flyway가 애플리케이션 시작 시 `src/main/resources/db/migration/`의 �
 
 ## 회원가입과 로그인
 
-가입 포인트는 기본 3,000점이고 `SIGNUP_BONUS_POINTS` 환경 변수로 바꿀 수 있다. 배송 완료 후 구매 포인트 적립률은 Toss 결제액의 기본 1%이며 `PURCHASE_REWARD_RATE_BPS=100`으로 설정한다(100bp = 1%). 포인트 전액 결제는 구매 적립이 없다. 비밀번호는 해시로 저장한다. 첫 관리자 권한은 일반 회원으로 가입한 뒤 사용자가 DB에서 `members.role`을 `ADMIN`으로 변경하고 다시 로그인해 적용한다.
+가입 포인트는 기본 3,000점이고 `SIGNUP_BONUS_POINTS` 환경 변수로 바꿀 수 있다. 배송 완료 후 구매 포인트 적립률은 Toss 결제액의 기본 1%이며 `PURCHASE_REWARD_RATE_BPS=100`으로 설정한다(100bp = 1%). 포인트 전액 결제는 구매 적립이 없다. 첫 버전의 포인트는 유효기간 없이 유지하며 자동 소멸하지 않는다. 비밀번호는 해시로 저장한다. 첫 관리자 권한은 일반 회원으로 가입한 뒤 사용자가 DB에서 `members.role`을 `ADMIN`으로 변경하고 다시 로그인해 적용한다.
 
 브라우저 클라이언트는 `GET /auth/csrf`에서 받은 토큰과 세션 쿠키를 보관하고, `POST /auth/signup`, `POST /auth/login`, `POST /auth/logout` 요청에 `X-CSRF-TOKEN` 헤더를 보낸다. 로그인과 로그아웃 이후에는 CSRF 토큰을 다시 조회한다. 세션 쿠키는 `HttpOnly`, `SameSite=Lax`로 설정된다. 운영 배포에서는 HTTPS와 `Secure` 쿠키 설정을 확인한다.
 
