@@ -38,4 +38,8 @@ public interface GroupBuyRepository extends JpaRepository<GroupBuy, Long> {
     Optional<GroupBuy> findPublishedById(@Param("id") Long id, @Param("draft") GroupBuyStatus draft);
 
     boolean existsByProductIdAndStatusNot(Long productId, GroupBuyStatus status);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select g from GroupBuy g where g.id = :id")
+    Optional<GroupBuy> findWithLockById(@Param("id") Long id);
 }
