@@ -28,12 +28,15 @@ public class OperatorApplication extends BaseEntity {
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "member_id", nullable = false, unique = true)
+    @JoinColumn(name = "member_id", nullable = false)
     private Member member;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private OperatorApplicationStatus status;
+
+    @Column(name = "rejection_reason", length = 500)
+    private String rejectionReason;
 
     private OperatorApplication(Member member) {
         this.member = member;
@@ -52,5 +55,16 @@ public class OperatorApplication extends BaseEntity {
             throw new IllegalStateException("대기 중인 신청만 승인할 수 있습니다.");
         }
         status = OperatorApplicationStatus.APPROVED;
+    }
+
+    public void reject(String reason) {
+        if (status != OperatorApplicationStatus.PENDING) {
+            throw new IllegalStateException("대기 중인 신청만 반려할 수 있습니다.");
+        }
+        if (reason == null || reason.isBlank() || reason.trim().length() > 500) {
+            throw new IllegalArgumentException("반려 사유는 1~500자로 입력해야 합니다.");
+        }
+        status = OperatorApplicationStatus.REJECTED;
+        rejectionReason = reason.trim();
     }
 }

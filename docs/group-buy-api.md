@@ -14,14 +14,16 @@
 | `POST /me/addresses` | 배송지 등록 | 수령인·연락처·우편번호·주소 입력; 기본 배송지 지정 가능 |
 | `PATCH /me/addresses/{addressId}` | 배송지 수정·기본 배송지 변경 | 본인 배송지만 변경 |
 | `DELETE /me/addresses/{addressId}` | 배송지 삭제 | 본인 배송지만 삭제; 기존 주문의 주소 사본은 유지 |
-| `POST /operator-applications` | 운영자 자격 신청 | 로그인 회원만 신청; 중복 신청 방지 |
-| `GET /operator-applications/me` | 내 신청 상태 조회 | 본인 신청만 조회 |
-| `GET /admin/operator-applications` | 운영자 신청 목록 | 관리자만 조회 |
+| `POST /operator-applications` | 운영자 자격 신청 | 로그인 회원만 신청; 반려 후 즉시 재신청 가능; 대기·승인 중복 신청 방지 |
+| `GET /operator-applications/me` | 최근 내 신청 상태 조회 | 본인의 가장 최근 신청만 조회 |
+| `GET /operator-applications/me/history` | 내 신청 이력 조회 | 본인 신청 전체를 최신순으로 조회 |
+| `GET /admin/operator-applications` | 운영자 신청 목록 | 관리자만 전체 신청 이력을 최신순으로 조회 |
 | `POST /admin/operator-applications/{applicationId}/approval` | 운영자 신청 승인 | 관리자만 승인; 중복 승인 방지 |
+| `POST /admin/operator-applications/{applicationId}/rejection` | 운영자 신청 반려 | 관리자만 대기 신청을 사유와 함께 반려 |
 
 배송지는 로그인 회원이 본인 것만 관리한다. `POST /me/addresses`는 `recipientName`(100자), `phone`(30자), `postalCode`(20자), `addressLine1`(255자)의 공백 아닌 문자열과 선택 `addressLine2`(255자), `isDefault`를 받는다. 첫 배송지는 기본으로 지정된다. `PATCH /me/addresses/{addressId}`는 제공한 필드만 수정하며 `isDefault=true`로 기본 배송지를 변경할 수 있다. 현재 기본 배송지에 `false`를 보내도 다른 기본 배송지가 지정되기 전까지 유지한다. 기본 배송지 삭제 시 남은 배송지 중 가장 먼저 등록한 것을 기본으로 지정한다. 다른 회원의 배송지와 없는 배송지는 `404`, 잘못된 입력은 `400`을 반환한다. 목록과 변경 응답에는 배송지 필드와 `createdAt`, `updatedAt`이 포함된다.
 
-운영자 신청은 로그인 회원만 할 수 있으며 성공 시 `201`과 신청 `id`, `memberId`, `memberEmail`, `status`, `createdAt`, `updatedAt`을 반환한다. 신청 이력이 있으면 `409`, 일반 회원이 아니면 `409`를 반환한다. `GET /operator-applications/me`는 본인 신청을 같은 형식으로 반환하며 신청 이력이 없으면 `404`다. 관리자는 `GET /admin/operator-applications`에서 최신순 신청 배열을 조회하고, 대기 중인 신청 승인 시 `200`과 `APPROVED` 상태를 받는다. 없는 신청은 `404`, 중복 승인은 `409`다. 관리자 API에 일반 회원이 접근하면 `403`이다. 첫 버전에는 반려·재신청 API를 두지 않는다. 승인으로 바뀐 역할은 재로그인 후 세션에 적용된다.
+운영자 신청은 로그인한 일반 회원만 할 수 있으며 성공 시 `201`과 신청 `id`, `memberId`, `memberEmail`, `status`, `rejectionReason`, `createdAt`, `updatedAt`을 반환한다. `rejectionReason`은 반려 상태에서만 문자열이고 나머지는 `null`이다. 대기 중이거나 승인된 신청은 재신청할 수 없고 `409`를 반환한다. 반려된 회원은 즉시 새 신청을 만들 수 있으며 과거 신청 행은 보존한다. `GET /operator-applications/me`는 가장 최근 본인 신청을 반환하고 이력이 없으면 `404`다. `GET /operator-applications/me/history`는 본인 이력을 최신순 배열로 반환한다. 관리자는 `GET /admin/operator-applications`에서 모든 신청 이력을 최신순으로 조회한다. 대기 신청 승인은 `200`과 `APPROVED` 상태를 반환한다. `POST /admin/operator-applications/{applicationId}/rejection`은 `reason`(공백 아닌 문자열, 입력 최대 500자) JSON을 받아 `200`과 `REJECTED` 상태·사유를 반환한다. 대기가 아닌 신청을 다시 승인하거나 반려하면 `409`, 없는 신청은 `404`, 잘못된 사유는 `400`이다. 관리자 API에 일반 회원이 접근하면 `403`이다. 승인으로 바뀐 역할은 재로그인 후 세션에 적용된다.
 
 ### 첫 인증 API의 요청·응답
 
@@ -162,7 +164,6 @@
 
 ## 후속 결정
 
-- 운영자 신청 반려·재신청 정책.
 - 포인트 유효기간.
 - 배송지 보존 기간.
 - 응답 스키마, 페이지네이션, 오류 코드와 HTTP 상태 코드.

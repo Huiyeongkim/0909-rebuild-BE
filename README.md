@@ -1,6 +1,6 @@
 # 공구공구 백엔드
 
-공동구매 서비스의 Spring Boot 백엔드 프로젝트다. 현재는 MySQL, Flyway, 이메일 회원가입과 세션 로그인·로그아웃, 운영자 자격 신청·관리자 승인, 회원 배송지·포인트 조회, 운영자 상품·이미지 관리, 공동구매 초안·공개·검색·자동 마감, 주문 생성·포인트/Toss 테스트 결제, 주문 취소·반품·환불, 가상 배송과 운영자 알림을 제공한다. 기능 명세는 [도메인](docs/group-buy-domain.md), [API](docs/group-buy-api.md) 문서를 참고한다. 설계 결정은 [ADR](docs/adr/README.md)에 기록한다.
+공동구매 서비스의 Spring Boot 백엔드 프로젝트다. 현재는 MySQL, Flyway, 이메일 회원가입과 세션 로그인·로그아웃, 운영자 자격 신청·승인·반려·재신청, 회원 배송지·포인트 조회, 운영자 상품·이미지 관리, 공동구매 초안·공개·검색·자동 마감, 주문 생성·포인트/Toss 테스트 결제, 주문 취소·반품·환불, 가상 배송과 운영자 알림을 제공한다. 기능 명세는 [도메인](docs/group-buy-domain.md), [API](docs/group-buy-api.md) 문서를 참고한다. 설계 결정은 [ADR](docs/adr/README.md)에 기록한다.
 
 ## 개발 에이전트 작업 규칙
 
@@ -46,7 +46,7 @@ set +a
 
 ## DB 스키마 변경
 
-Flyway가 애플리케이션 시작 시 `src/main/resources/db/migration/`의 버전 SQL을 순서대로 적용한다. `V1`은 회원과 가입 포인트 이력 테이블을 생성한다. `V2`는 기존 행의 생성 시각으로 수정 시각을 채우고 두 테이블에 `updated_at`을 추가한다. `V3`는 운영자 신청 테이블, `V4`는 상품·이미지 테이블, `V5`는 회원 배송지 테이블, `V6`는 공동구매 테이블을 생성한다. `V7`은 회원의 확보 중 포인트 컬럼과 거래 이력 조회 인덱스를 추가한다. `V8`은 공동구매의 확보 수량과 주문 테이블, `V9`는 Toss 결제 키 컬럼, `V10`은 운영자 알림 테이블, `V11`은 주문의 가상 배송 상태와 다음 전환 시각, `V13`은 배송 완료 시각과 반품 상태를 추가한다. `V12`는 운영자 재신청 PR의 마이그레이션이므로 해당 PR이 먼저 병합되어야 한다. 모든 JPA 엔티티는 공통 `BaseEntity`를 상속하고 Hibernate의 생성·수정 시각 애노테이션을 사용한다.
+Flyway가 애플리케이션 시작 시 `src/main/resources/db/migration/`의 버전 SQL을 순서대로 적용한다. `V1`은 회원과 가입 포인트 이력 테이블을 생성한다. `V2`는 기존 행의 생성 시각으로 수정 시각을 채우고 두 테이블에 `updated_at`을 추가한다. `V3`는 운영자 신청 테이블, `V4`는 상품·이미지 테이블, `V5`는 회원 배송지 테이블, `V6`는 공동구매 테이블을 생성한다. `V7`은 회원의 확보 중 포인트 컬럼과 거래 이력 조회 인덱스를 추가한다. `V8`은 공동구매의 확보 수량과 주문 테이블, `V9`는 Toss 결제 키 컬럼, `V10`은 운영자 알림 테이블, `V11`은 주문의 가상 배송 상태와 다음 전환 시각, `V12`는 운영자 재신청 이력, `V13`은 배송 완료 시각과 반품 상태를 추가한다. 모든 JPA 엔티티는 공통 `BaseEntity`를 상속하고 Hibernate의 생성·수정 시각 애노테이션을 사용한다.
 
 한 번 DB에 적용한 버전 SQL은 수정하지 않고, 변경이 필요하면 다음 버전 SQL을 추가한다. 새 SQL을 추가한 뒤에는 로컬 MySQL에서 애플리케이션을 시작해 적용 결과와 `/actuator/health`를 확인한다. 현재 CI는 MySQL Testcontainers 테스트로 `V1` 적용도 검증한다.
 
@@ -58,7 +58,7 @@ Flyway가 애플리케이션 시작 시 `src/main/resources/db/migration/`의 �
 
 ## 운영자 자격 신청과 승인
 
-로그인 회원은 `POST /operator-applications`로 한 번 신청하고 `GET /operator-applications/me`로 상태를 확인한다. 관리자는 `GET /admin/operator-applications`에서 신청 목록을 확인하고 `POST /admin/operator-applications/{applicationId}/approval`로 대기 중인 신청을 승인한다. 승인된 회원은 다시 로그인해야 새 `OPERATOR` 역할이 세션에 적용된다. 첫 버전에는 반려·재신청 기능이 없다.
+로그인 회원은 `POST /operator-applications`로 신청하고 `GET /operator-applications/me`에서 최근 상태, `GET /operator-applications/me/history`에서 본인 이력을 확인한다. 관리자는 신청을 승인하거나 최대 500자의 사유를 적어 반려한다. 반려된 회원은 즉시 재신청할 수 있고 이전 신청은 이력으로 남는다. 승인된 회원은 다시 로그인해야 새 `OPERATOR` 역할이 세션에 적용된다.
 
 ## 상품과 이미지
 
