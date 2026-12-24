@@ -43,4 +43,7 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from PurchaseOrder o where o.id = :id")
     Optional<Order> findWithLockById(@Param("id") Long id);
+
+    @Query("select o.groupBuy.id from PurchaseOrder o where o.id = :id and o.member.email = :email")
+    Optional<Long> findGroupBuyIdByIdAndMemberEmail(@Param("id") Long id, @Param("email") String email);
 }
