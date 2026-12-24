@@ -1,0 +1,302 @@
+package com.gonggugonggu.order;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.gonggugonggu.order.dto.OrderRequest;
+import com.gonggugonggu.order.service.OrderExpiryService;
+import com.gonggugonggu.order.service.OrderService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.time.Instant;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Testcontainers
+class OrderCheckoutIntegrationTest {
+    @Container
+    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4");
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry properties) {
+        properties.add("spring.datasource.url", MYSQL::getJdbcUrl);
+        properties.add("spring.datasource.username", MYSQL::getUsername);
+        properties.add("spring.datasource.password", MYSQL::getPassword);
+    }
+
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
+    @Autowired JdbcTemplate jdbc;
+    @Autowired OrderExpiryService expiry;
+    @Autowired OrderService orders;
+
+    @Test
+    void mixedPaymentReservesPointsAndExpiresWithoutDuplicate() throws Exception {
+        Client operator = client(true);
+        Client buyer = client(false);
+        Client other = client(false);
+        long groupBuyId = openGroupBuy(operator, 10000);
+        long addressId = address(buyer);
+        String key = UUID.randomUUID().toString();
+        String body = json.writeValueAsString(Map.of("quantity", 1, "pointAmount", 1000,
+                "addressId", addressId));
+
+        MvcResult placed = mvc.perform(post("/group-buys/{id}/orders", groupBuyId)
+                        .session(buyer.session()).header("X-CSRF-TOKEN", buyer.token())
+                        .header("X-Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PAYMENT_PENDING"))
+                .andExpect(jsonPath("$.tossAmount").value(9000)).andReturn();
+        long orderId = id(placed);
+        mvc.perform(post("/group-buys/{id}/orders", groupBuyId).session(buyer.session())
+                        .header("X-CSRF-TOKEN", buyer.token()).header("X-Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.id").value(orderId));
+        mvc.perform(post("/group-buys/{id}/orders", groupBuyId).session(buyer.session())
+                        .header("X-CSRF-TOKEN", buyer.token()).header("X-Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("quantity", 2, "pointAmount", 1000,
+                                "addressId", addressId))))
+                .andExpect(status().isConflict());
+        mvc.perform(get("/orders/{id}", orderId).session(other.session()))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/me/points").session(buyer.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.availablePoints").value(2000))
+                .andExpect(jsonPath("$.reservedPoints").value(1000));
+
+        expiry.expire(orderId, Instant.now().plusSeconds(601));
+        mvc.perform(get("/orders/{id}", orderId).session(buyer.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("EXPIRED"));
+        mvc.perform(get("/me/points").session(buyer.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.availablePoints").value(3000))
+                .andExpect(jsonPath("$.reservedPoints").value(0));
+        assertThat(jdbc.queryForObject("SELECT reserved_quantity FROM group_buys WHERE id = ?",
+                Integer.class, groupBuyId)).isZero();
+    }
+
+    @Test
+    void fullPointPaymentCompletesAndKeepsAddressSnapshot() throws Exception {
+        Client operator = client(true);
+        Client buyer = client(false);
+        long groupBuyId = openGroupBuy(operator, 3000);
+        long addressId = address(buyer);
+        MvcResult placed = mvc.perform(post("/group-buys/{id}/orders", groupBuyId)
+                        .session(buyer.session()).header("X-CSRF-TOKEN", buyer.token())
+                        .header("X-Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("quantity", 1, "pointAmount", 3000,
+                                "addressId", addressId))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("PAID"))
+                .andExpect(jsonPath("$.tossAmount").value(0))
+                .andExpect(jsonPath("$.shippingAddress.addressLine1").value("서울시 원래 주소"))
+                .andReturn();
+        long orderId = id(placed);
+        mvc.perform(patch("/me/addresses/{id}", addressId).session(buyer.session())
+                        .header("X-CSRF-TOKEN", buyer.token()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"addressLine1\":\"변경된 주소\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/orders/{id}", orderId).session(buyer.session()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.shippingAddress.addressLine1").value("서울시 원래 주소"));
+        mvc.perform(get("/group-buys/{id}", groupBuyId))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.paidQuantity").value(1));
+        mvc.perform(get("/me/points").session(buyer.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(0));
+        mvc.perform(get("/me/point-transactions").session(buyer.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.content[0].type").value("ORDER_SPEND"));
+        mvc.perform(get("/operator/group-buys/{id}/orders", groupBuyId).session(operator.session())
+                        .param("orderId", String.valueOf(orderId)).param("status", "PAID"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history "
+                + "WHERE version = '8' AND success = 1", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void stockPointAddressAndCsrfRulesAreEnforced() throws Exception {
+        Client operator = client(true);
+        Client buyer = client(false);
+        Client other = client(false);
+        long groupBuyId = openGroupBuy(operator, 10000);
+        long addressId = address(buyer);
+        long otherAddressId = address(other);
+        String path = "/group-buys/" + groupBuyId + "/orders";
+        String key = UUID.randomUUID().toString();
+        mvc.perform(post(path).session(buyer.session()).header("X-Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("quantity", 1, "pointAmount", 0,
+                                "addressId", addressId))))
+                .andExpect(status().isForbidden());
+        mvc.perform(post(path).session(buyer.session()).header("X-CSRF-TOKEN", buyer.token())
+                        .header("X-Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("quantity", 1, "pointAmount", 4000,
+                                "addressId", addressId))))
+                .andExpect(status().isConflict());
+        mvc.perform(post(path).session(buyer.session()).header("X-CSRF-TOKEN", buyer.token())
+                        .header("X-Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("quantity", 1, "pointAmount", 0,
+                                "addressId", otherAddressId))))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(path).session(buyer.session()).header("X-CSRF-TOKEN", buyer.token())
+                        .header("X-Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("quantity", 2, "pointAmount", 0,
+                                "addressId", addressId))))
+                .andExpect(status().isCreated());
+        mvc.perform(post(path).session(other.session()).header("X-CSRF-TOKEN", other.token())
+                        .header("X-Idempotency-Key", UUID.randomUUID().toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("quantity", 1, "pointAmount", 0,
+                                "addressId", otherAddressId))))
+                .andExpect(status().isConflict());
+        mvc.perform(get("/operator/group-buys/{id}/orders", groupBuyId).session(other.session()))
+                .andExpect(status().isForbidden());
+        assertThat(jdbc.queryForObject("SELECT reserved_quantity FROM group_buys WHERE id = ?",
+                Integer.class, groupBuyId)).isEqualTo(2);
+    }
+
+    @Test
+    void concurrentOrdersCannotReserveMoreThanMaximum() throws Exception {
+        Client operator = client(true);
+        Client first = client(false);
+        Client second = client(false);
+        long groupBuyId = openGroupBuy(operator, 10000);
+        long firstAddress = address(first);
+        long secondAddress = address(second);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var one = pool.submit(() -> placeTwo(first, groupBuyId, firstAddress, start));
+            var two = pool.submit(() -> placeTwo(second, groupBuyId, secondAddress, start));
+            start.countDown();
+            assertThat(one.get(10, TimeUnit.SECONDS) + two.get(10, TimeUnit.SECONDS)).isEqualTo(1);
+        }
+        assertThat(jdbc.queryForObject("SELECT reserved_quantity FROM group_buys WHERE id = ?",
+                Integer.class, groupBuyId)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders WHERE group_buy_id = ?",
+                Integer.class, groupBuyId)).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentRetryWithSameKeyCreatesOneOrder() throws Exception {
+        Client operator = client(true);
+        Client buyer = client(false);
+        long groupBuyId = openGroupBuy(operator, 10000);
+        long addressId = address(buyer);
+        String key = UUID.randomUUID().toString();
+        CountDownLatch start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var one = pool.submit(() -> {
+                start.await();
+                return orders.create(buyer.email(), groupBuyId, key, new OrderRequest(1, 1000L, addressId));
+            });
+            var two = pool.submit(() -> {
+                start.await();
+                return orders.create(buyer.email(), groupBuyId, key, new OrderRequest(1, 1000L, addressId));
+            });
+            start.countDown();
+            assertThat(one.get(10, TimeUnit.SECONDS).id()).isEqualTo(two.get(10, TimeUnit.SECONDS).id());
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM orders WHERE group_buy_id = ?",
+                Integer.class, groupBuyId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT reserved_points FROM members WHERE email = ?",
+                Long.class, buyer.email())).isEqualTo(1000);
+    }
+
+    private int placeTwo(Client buyer, long groupBuyId, long addressId, CountDownLatch start) throws Exception {
+        start.await();
+        try {
+            orders.create(buyer.email(), groupBuyId, UUID.randomUUID().toString(),
+                    new OrderRequest(2, 0L, addressId));
+            return 1;
+        } catch (IllegalStateException exception) {
+            return 0;
+        }
+    }
+
+    private long openGroupBuy(Client operator, int unitPrice) throws Exception {
+        long productId = id(mvc.perform(post("/operator/products").session(operator.session())
+                        .header("X-CSRF-TOKEN", operator.token()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"컵\",\"description\":\"컵 설명\",\"category\":\"생활\"}"))
+                .andExpect(status().isCreated()).andReturn());
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 1};
+        mvc.perform(multipart("/operator/products/{id}/images", productId)
+                        .file(new MockMultipartFile("file", "cup.png", "image/png", png))
+                        .param("kind", "THUMBNAIL").session(operator.session())
+                        .header("X-CSRF-TOKEN", operator.token()))
+                .andExpect(status().isCreated());
+        long groupBuyId = id(mvc.perform(post("/operator/group-buys").session(operator.session())
+                        .header("X-CSRF-TOKEN", operator.token()).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("productId", productId,
+                                "title", "컵 공동구매", "unitPrice", unitPrice,
+                                "targetQuantity", 1, "maxQuantity", 2,
+                                "startsAt", Instant.now().minusSeconds(60).toString(),
+                                "endsAt", Instant.now().plusSeconds(3600).toString()))))
+                .andExpect(status().isCreated()).andReturn());
+        mvc.perform(post("/operator/group-buys/{id}/open", groupBuyId).session(operator.session())
+                        .header("X-CSRF-TOKEN", operator.token())).andExpect(status().isOk());
+        return groupBuyId;
+    }
+
+    private long address(Client buyer) throws Exception {
+        return id(mvc.perform(post("/me/addresses").session(buyer.session())
+                        .header("X-CSRF-TOKEN", buyer.token()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"recipientName\":\"구매자\",\"phone\":\"01012345678\","
+                                + "\"postalCode\":\"12345\",\"addressLine1\":\"서울시 원래 주소\","
+                                + "\"addressLine2\":\"\",\"isDefault\":true}"))
+                .andExpect(status().isCreated()).andReturn());
+    }
+
+    private Client client(boolean operator) throws Exception {
+        String email = "orders-" + UUID.randomUUID() + "@example.com";
+        MvcResult anonymous = mvc.perform(get("/auth/csrf")).andExpect(status().isOk()).andReturn();
+        MockHttpSession session = (MockHttpSession) anonymous.getRequest().getSession(false);
+        JsonNode csrf = json.readTree(anonymous.getResponse().getContentAsString());
+        String token = csrf.get("token").asText();
+        mvc.perform(post("/auth/signup").session(session).header("X-CSRF-TOKEN", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("email", email, "password", "password123"))))
+                .andExpect(status().isCreated());
+        if (operator) jdbc.update("UPDATE members SET role = 'OPERATOR' WHERE email = ?", email);
+        mvc.perform(post("/auth/login").session(session).header("X-CSRF-TOKEN", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("email", email, "password", "password123"))))
+                .andExpect(status().isNoContent());
+        MvcResult refreshed = mvc.perform(get("/auth/csrf").session(session)).andReturn();
+        return new Client(session, json.readTree(refreshed.getResponse().getContentAsString())
+                .get("token").asText(), email);
+    }
+
+    private long id(MvcResult result) throws Exception {
+        return json.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+    }
+
+    private record Client(MockHttpSession session, String token, String email) {
+    }
+}
