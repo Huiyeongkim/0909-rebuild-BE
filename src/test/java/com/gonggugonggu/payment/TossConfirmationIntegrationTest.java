@@ -37,6 +37,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -233,7 +234,7 @@ class TossConfirmationIntegrationTest {
         Pending pending = pending(1000);
         confirmation.confirm(pending.email(), pending.order().id(),
                 new TossConfirmationRequest("payment-shipping", pending.order().tossOrderId(), 9000L));
-        Instant afterEnd = Instant.now().plusSeconds(3601);
+        Instant afterEnd = Instant.now().truncatedTo(ChronoUnit.MICROS).plusSeconds(3601);
         closing.process(pending.groupBuyId(), afterEnd);
 
         OrderResponse requested = checkout.getMine(pending.email(), pending.order().id());
