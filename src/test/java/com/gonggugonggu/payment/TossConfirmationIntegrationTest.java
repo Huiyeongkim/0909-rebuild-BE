@@ -1,0 +1,177 @@
+package com.gonggugonggu.payment;
+
+import com.gonggugonggu.address.domain.MemberAddress;
+import com.gonggugonggu.address.repository.MemberAddressRepository;
+import com.gonggugonggu.groupbuy.domain.GroupBuy;
+import com.gonggugonggu.groupbuy.repository.GroupBuyRepository;
+import com.gonggugonggu.member.domain.Member;
+import com.gonggugonggu.member.repository.MemberRepository;
+import com.gonggugonggu.order.domain.OrderStatus;
+import com.gonggugonggu.order.dto.OrderRequest;
+import com.gonggugonggu.order.dto.OrderResponse;
+import com.gonggugonggu.order.repository.OrderRepository;
+import com.gonggugonggu.order.service.OrderExpiryService;
+import com.gonggugonggu.order.service.OrderNotFoundException;
+import com.gonggugonggu.order.service.OrderService;
+import com.gonggugonggu.product.domain.Product;
+import com.gonggugonggu.product.repository.ProductRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+@SpringBootTest
+@Testcontainers
+class TossConfirmationIntegrationTest {
+    @Container
+    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4");
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry properties) {
+        properties.add("spring.datasource.url", MYSQL::getJdbcUrl);
+        properties.add("spring.datasource.username", MYSQL::getUsername);
+        properties.add("spring.datasource.password", MYSQL::getPassword);
+    }
+
+    @Autowired MemberRepository members;
+    @Autowired ProductRepository products;
+    @Autowired GroupBuyRepository groupBuys;
+    @Autowired MemberAddressRepository addresses;
+    @Autowired OrderRepository orders;
+    @Autowired OrderService checkout;
+    @Autowired TossConfirmationService confirmation;
+    @Autowired OrderExpiryService expiry;
+    @Autowired FakeTossGateway toss;
+
+    @BeforeEach
+    void reset() {
+        toss.payments.clear();
+        toss.confirmCalls = 0;
+        toss.timeoutAfterConfirm = false;
+    }
+
+    @Test
+    void confirmationValidatesAmountAndOnlySettlesOnce() {
+        Pending pending = pending(1000);
+        TossConfirmationRequest request = new TossConfirmationRequest("payment-1",
+                pending.order().tossOrderId(), 9000L);
+        assertThatThrownBy(() -> confirmation.confirm(pending.email(), pending.order().id(),
+                new TossConfirmationRequest("payment-1", pending.order().tossOrderId(), 8999L)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> confirmation.confirm("other@example.com", pending.order().id(), request))
+                .isInstanceOf(OrderNotFoundException.class);
+
+        OrderResponse paid = confirmation.confirm(pending.email(), pending.order().id(), request);
+        assertThat(paid.status()).isEqualTo(OrderStatus.PAID);
+        assertThat(confirmation.confirm(pending.email(), pending.order().id(), request).id())
+                .isEqualTo(paid.id());
+        assertThat(toss.confirmCalls).isEqualTo(1);
+        assertThat(members.findByEmail(pending.email()).orElseThrow().getPointBalance()).isEqualTo(2000);
+        assertThat(members.findByEmail(pending.email()).orElseThrow().getReservedPoints()).isZero();
+        assertThat(groupBuys.findById(pending.groupBuyId()).orElseThrow().getPaidQuantity()).isEqualTo(1);
+        assertThat(groupBuys.findById(pending.groupBuyId()).orElseThrow().getReservedQuantity()).isZero();
+    }
+
+    @Test
+    void retryRecoversRemoteSuccessAfterLostResponse() {
+        Pending pending = pending(1000);
+        TossConfirmationRequest request = new TossConfirmationRequest("payment-timeout",
+                pending.order().tossOrderId(), 9000L);
+        toss.timeoutAfterConfirm = true;
+        assertThatThrownBy(() -> confirmation.confirm(pending.email(), pending.order().id(), request))
+                .isInstanceOf(TossUnavailableException.class);
+        toss.timeoutAfterConfirm = false;
+        assertThat(confirmation.confirm(pending.email(), pending.order().id(), request).status())
+                .isEqualTo(OrderStatus.PAID);
+        assertThat(toss.confirmCalls).isEqualTo(1);
+    }
+
+    @Test
+    void expiryReconcilesRemotePaymentBeforeReleasingReservation() {
+        Pending pending = pending(1000);
+        toss.payments.put(pending.order().tossOrderId(),
+                new TossPayment("payment-recovered", pending.order().tossOrderId(), 9000L, "DONE"));
+        expiry.expire(pending.order().id(), Instant.now().plusSeconds(601));
+        assertThat(orders.findById(pending.order().id()).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.PAID);
+        assertThat(groupBuys.findById(pending.groupBuyId()).orElseThrow().getPaidQuantity()).isEqualTo(1);
+        assertThat(toss.confirmCalls).isZero();
+    }
+
+    private Pending pending(long pointAmount) {
+        String email = "toss-" + UUID.randomUUID() + "@example.com";
+        Member member = Member.register(email, "test-hash");
+        member = members.saveAndFlush(member);
+        member.creditSignupPoints(3000);
+        members.saveAndFlush(member);
+        Member operator = members.saveAndFlush(Member.register(
+                "operator-" + UUID.randomUUID() + "@example.com", "test-hash"));
+        operator.approveOperator();
+        members.saveAndFlush(operator);
+        Product product = products.saveAndFlush(Product.create(operator, "컵", "설명", "생활"));
+        GroupBuy groupBuy = GroupBuy.draft(product, "컵 공동구매", 10000, 1, 2,
+                Instant.now().minusSeconds(60), Instant.now().plusSeconds(3600));
+        groupBuy.open(Instant.now(), true);
+        groupBuy = groupBuys.saveAndFlush(groupBuy);
+        MemberAddress address = addresses.saveAndFlush(MemberAddress.create(member, "구매자",
+                "01012345678", "12345", "서울시", null, true));
+        OrderResponse order = checkout.create(email, groupBuy.getId(), UUID.randomUUID().toString(),
+                new OrderRequest(1, pointAmount, address.getId()));
+        return new Pending(email, groupBuy.getId(), order);
+    }
+
+    private record Pending(String email, Long groupBuyId, OrderResponse order) {
+    }
+
+    @TestConfiguration
+    static class FakeGatewayConfig {
+        @Bean
+        @Primary
+        FakeTossGateway fakeTossGateway() {
+            return new FakeTossGateway();
+        }
+    }
+
+    static class FakeTossGateway implements TossGateway {
+        final Map<String, TossPayment> payments = new HashMap<>();
+        int confirmCalls;
+        boolean timeoutAfterConfirm;
+
+        @Override
+        public TossPayment confirm(String paymentKey, String orderId, long amount, String idempotencyKey) {
+            assertThat(idempotencyKey).startsWith("confirm-");
+            confirmCalls++;
+            TossPayment payment = new TossPayment(paymentKey, orderId, amount, "DONE");
+            payments.put(orderId, payment);
+            if (timeoutAfterConfirm) throw new TossUnavailableException();
+            return payment;
+        }
+
+        @Override
+        public Optional<TossPayment> findByOrderId(String orderId) {
+            return Optional.ofNullable(payments.get(orderId));
+        }
+
+        @Override
+        public boolean configured() {
+            return true;
+        }
+    }
+}
