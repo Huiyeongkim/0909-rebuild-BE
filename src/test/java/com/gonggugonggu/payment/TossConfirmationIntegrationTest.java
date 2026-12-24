@@ -327,10 +327,10 @@ class TossConfirmationIntegrationTest {
         Pending pending = pending(1000);
         confirmation.confirm(pending.email(), pending.order().id(),
                 new TossConfirmationRequest("payment-return", pending.order().tossOrderId(), 9000L));
-        Instant afterEnd = Instant.now().plusSeconds(3601);
+        Instant afterEnd = Instant.now().truncatedTo(ChronoUnit.MICROS).plusSeconds(3601);
         closing.process(pending.groupBuyId(), afterEnd);
-        shipping.advance(pending.order().id(), afterEnd.plusSeconds(30));
-        shipping.advance(pending.order().id(), afterEnd.plusSeconds(60));
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(31));
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(61));
         assertThat(members.findByEmail(pending.email()).orElseThrow().getPointBalance()).isEqualTo(2090);
 
         Long orderId = pending.order().id();
@@ -368,12 +368,12 @@ class TossConfirmationIntegrationTest {
     @Test
     void rejectedReturnCannotBeRequestedAgainAndDeliveredDeadlineIsEnforced() {
         Pending pending = pending(3000, 1, 3000);
-        Instant afterEnd = Instant.now().plusSeconds(3601);
+        Instant afterEnd = Instant.now().truncatedTo(ChronoUnit.MICROS).plusSeconds(3601);
         closing.process(pending.groupBuyId(), afterEnd);
-        shipping.advance(pending.order().id(), afterEnd.plusSeconds(30));
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(31));
         String operatorEmail = operatorEmail(pending.groupBuyId());
         returns.request(pending.email(), pending.order().id(), "크기가 다름");
-        shipping.advance(pending.order().id(), afterEnd.plusSeconds(60));
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(61));
         assertThat(returns.reject(operatorEmail, pending.groupBuyId(), pending.order().id(),
                 "  반품 기준 미충족  ").returnRejectionReason()).isEqualTo("반품 기준 미충족");
         assertThatThrownBy(() -> returns.request(pending.email(), pending.order().id(), "재요청"))
@@ -381,10 +381,10 @@ class TossConfirmationIntegrationTest {
         assertThat(members.findByEmail(pending.email()).orElseThrow().getPointBalance()).isZero();
 
         Pending expired = pending(3000, 1, 3000);
-        Instant end = Instant.now().plusSeconds(3601);
+        Instant end = Instant.now().truncatedTo(ChronoUnit.MICROS).plusSeconds(3601);
         closing.process(expired.groupBuyId(), end);
-        shipping.advance(expired.order().id(), end.plusSeconds(30));
-        shipping.advance(expired.order().id(), end.plusSeconds(60));
+        shipping.advance(expired.order().id(), end.plusSeconds(31));
+        shipping.advance(expired.order().id(), end.plusSeconds(61));
         jdbc.update("UPDATE orders SET delivered_at = ? WHERE id = ?",
                 java.sql.Timestamp.from(Instant.now().minusSeconds(15L * 24 * 60 * 60)), expired.order().id());
         assertThatThrownBy(() -> returns.request(expired.email(), expired.order().id(), "늦은 요청"))
@@ -394,16 +394,16 @@ class TossConfirmationIntegrationTest {
     @Test
     void pointOnlyReturnRefundsImmediately() {
         Pending pending = pending(3000, 1, 3000);
-        Instant afterEnd = Instant.now().plusSeconds(3601);
+        Instant afterEnd = Instant.now().truncatedTo(ChronoUnit.MICROS).plusSeconds(3601);
         closing.process(pending.groupBuyId(), afterEnd);
-        shipping.advance(pending.order().id(), afterEnd.plusSeconds(30));
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(31));
         returns.request(pending.email(), pending.order().id(), "상품 불량");
         String operatorEmail = operatorEmail(pending.groupBuyId());
         OrderResponse refunded = returns.approve(operatorEmail, pending.groupBuyId(), pending.order().id());
         assertThat(refunded.returnStatus()).isEqualTo(OrderReturnStatus.REFUNDED);
         assertThat(refunded.shipmentStatus()).isEqualTo(ShipmentStatus.RETURNED);
         assertThat(members.findByEmail(pending.email()).orElseThrow().getPointBalance()).isEqualTo(3000);
-        shipping.advance(pending.order().id(), afterEnd.plusSeconds(60));
+        shipping.advance(pending.order().id(), afterEnd.plusSeconds(61));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions WHERE event_key = ?",
                 Long.class, "order-refund:" + pending.order().id())).isEqualTo(1);
     }
