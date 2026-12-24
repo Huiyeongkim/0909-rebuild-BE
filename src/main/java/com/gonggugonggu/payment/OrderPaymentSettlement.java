@@ -2,6 +2,7 @@ package com.gonggugonggu.payment;
 
 import com.gonggugonggu.groupbuy.domain.GroupBuy;
 import com.gonggugonggu.member.domain.Member;
+import com.gonggugonggu.notification.service.NotificationService;
 import com.gonggugonggu.order.domain.Order;
 import com.gonggugonggu.point.domain.PointTransaction;
 import com.gonggugonggu.point.repository.PointTransactionRepository;
@@ -10,9 +11,11 @@ import org.springframework.stereotype.Component;
 @Component
 public class OrderPaymentSettlement {
     private final PointTransactionRepository points;
+    private final NotificationService notifications;
 
-    public OrderPaymentSettlement(PointTransactionRepository points) {
+    public OrderPaymentSettlement(PointTransactionRepository points, NotificationService notifications) {
         this.points = points;
+        this.notifications = notifications;
     }
 
     public void settle(GroupBuy groupBuy, Order order, Member member, TossPayment payment) {
@@ -26,6 +29,8 @@ public class OrderPaymentSettlement {
         if (order.getPointAmount() > 0) {
             points.save(PointTransaction.orderSpend(member, order.getId(), order.getPointAmount()));
         }
+        int previousPaidQuantity = groupBuy.getPaidQuantity();
         groupBuy.confirmReservation(order.getQuantity());
+        notifications.paymentConfirmed(groupBuy, order, previousPaidQuantity);
     }
 }
