@@ -39,6 +39,7 @@
 
 ## 로컬 검증
 
-- JDK 21에서 `./gradlew check`로 빌드와 테스트를 검증한다.
+- JDK 21과 실행 중인 Docker에서 `./gradlew check`로 빌드와 MySQL Testcontainers 테스트를 검증한다.
 - DB 연동 검증은 `.env`를 구성하고 `docker compose up -d --wait db` 후 `./gradlew bootRun`으로 실행하여 `/actuator/health`를 확인한다.
-- Hibernate의 스키마 자동 생성·변경은 허용하지 않는다. 스키마 변경은 `src/main/resources/db/migration/`의 Flyway 버전 SQL로 관리하고, Hibernate는 `validate`를 유지한다. 첫 테이블을 구현할 때 `V1__...sql`을 추가한다. 적용된 마이그레이션은 수정하지 않고 새 버전으로 변경한다.
+- Hibernate의 스키마 자동 생성·변경은 허용하지 않는다. 스키마 변경은 `src/main/resources/db/migration/`의 Flyway 버전 SQL로 관리하고, Hibernate는 `validate`를 유지한다. `V1`은 회원·가입 포인트 테이블을 생성한다. 적용된 마이그레이션은 수정하지 않고 새 버전으로 변경한다.
+- 모든 JPA `@Entity`는 `common.entity.BaseEntity`를 상속한다. 생성·수정 시각은 BaseEntity의 Hibernate `@CreationTimestamp`, `@UpdateTimestamp`로 관리하고 새 테이블의 Flyway SQL에도 `created_at`, `updated_at`을 포함한다. 엔티티의 getter와 JPA용 기본 생성자는 Lombok을 사용하고 상태 변경은 의미 있는 메서드로 표현한다.

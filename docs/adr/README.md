@@ -16,3 +16,4 @@ ADR은 이 서비스의 중요한 설계 선택과 그 이유를 코드와 함�
 | 번호 | 작성일 | 상태 | 결정 |
 | --- | --- | --- | --- |
 | [ADR-0001](0001-2026-12-24-flyway-schema-migrations.md) | 2026-12-24 | ACCEPTED | Flyway로 MySQL 스키마 변경 관리 |
+| [ADR-0002](0002-2026-12-24-server-session-authentication.md) | 2026-12-24 | ACCEPTED | 서버 세션과 쿠키로 로그인 상태 관리 |
