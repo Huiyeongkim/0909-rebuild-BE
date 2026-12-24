@@ -35,6 +35,9 @@ public class Member extends BaseEntity {
     @Column(name = "point_balance", nullable = false)
     private long pointBalance;
 
+    @Column(name = "reserved_points", nullable = false)
+    private long reservedPoints;
+
     private Member(String email, String passwordHash) {
         this.email = email;
         this.passwordHash = passwordHash;

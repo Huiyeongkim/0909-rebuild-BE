@@ -45,6 +45,8 @@
 | `GET /me/points` | 사용 가능·확보 중 포인트 조회 | 본인 잔액만 조회 |
 | `GET /me/point-transactions` | 포인트 적립·사용·복원 이력 조회 | 본인 이력만 조회 |
 
+포인트 조회 응답은 `balance`, `availablePoints`, `reservedPoints`를 반환한다. 거래 이력은 `page`(0부터), `size`(1~50, 기본 20)로 조회하며 각 항목은 `id`, `type`, 부호 있는 `amount`, `createdAt`을 포함한다. 가입 직후에는 3,000점 적립 이력 한 건이 표시되고, 주문 결제 흐름이 연결되기 전에는 확보 포인트가 0이다.
+
 ## 운영자 API
 
 | 메서드·경로 | 목적 | 주요 규칙 |
