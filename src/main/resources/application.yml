@@ -9,3 +9,7 @@ spring:
     hibernate:
       ddl-auto: validate
     open-in-view: false
+
+app:
+  points:
+    signup-bonus: ${SIGNUP_BONUS_POINTS:3000}
