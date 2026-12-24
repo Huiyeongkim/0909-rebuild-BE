@@ -151,6 +151,68 @@ class OrderCheckoutIntegrationTest {
     }
 
     @Test
+    void paidAndTargetNotificationsArePrivateAndReadOnlyOnce() throws Exception {
+        Client operator = client(true);
+        Client otherOperator = client(true);
+        Client buyer = client(false);
+        long groupBuyId = openGroupBuy(operator, 3000);
+        long addressId = address(buyer);
+        String key = UUID.randomUUID().toString();
+        String body = json.writeValueAsString(Map.of("quantity", 1, "pointAmount", 3000,
+                "addressId", addressId));
+        long orderId = id(mvc.perform(post("/group-buys/{id}/orders", groupBuyId)
+                        .session(buyer.session()).header("X-CSRF-TOKEN", buyer.token())
+                        .header("X-Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
+                        .content(body)).andExpect(status().isCreated()).andReturn());
+        mvc.perform(post("/group-buys/{id}/orders", groupBuyId).session(buyer.session())
+                        .header("X-CSRF-TOKEN", buyer.token()).header("X-Idempotency-Key", key)
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated());
+
+        MvcResult result = mvc.perform(get("/operator/notifications").session(operator.session()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.unreadCount").value(2))
+                .andExpect(jsonPath("$.notifications.totalElements").value(2))
+                .andReturn();
+        JsonNode content = json.readTree(result.getResponse().getContentAsString())
+                .get("notifications").get("content");
+        assertThat(content.findValuesAsText("type")).containsExactlyInAnyOrder(
+                "ORDER_PAID", "TARGET_REACHED");
+        long paidNotificationId = 0;
+        for (JsonNode notification : content) {
+            if (notification.get("type").asText().equals("ORDER_PAID")) {
+                paidNotificationId = notification.get("id").asLong();
+                assertThat(notification.get("orderId").asLong()).isEqualTo(orderId);
+                assertThat(notification.get("quantity").asInt()).isEqualTo(1);
+            } else {
+                assertThat(notification.get("paidQuantity").asInt()).isEqualTo(1);
+                assertThat(notification.get("targetQuantity").asInt()).isEqualTo(1);
+            }
+        }
+        mvc.perform(get("/operator/notifications").session(otherOperator.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.unreadCount").value(0));
+        mvc.perform(get("/operator/notifications").session(buyer.session()))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch("/operator/notifications/{id}", paidNotificationId)
+                        .session(otherOperator.session()).header("X-CSRF-TOKEN", otherOperator.token()))
+                .andExpect(status().isNotFound());
+        mvc.perform(patch("/operator/notifications/{id}", paidNotificationId)
+                        .session(operator.session()))
+                .andExpect(status().isForbidden());
+        MvcResult read = mvc.perform(patch("/operator/notifications/{id}", paidNotificationId)
+                        .session(operator.session()).header("X-CSRF-TOKEN", operator.token()))
+                .andExpect(status().isOk()).andReturn();
+        String readAt = json.readTree(read.getResponse().getContentAsString()).get("readAt").asText();
+        mvc.perform(patch("/operator/notifications/{id}", paidNotificationId)
+                        .session(operator.session()).header("X-CSRF-TOKEN", operator.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.readAt").value(readAt));
+        mvc.perform(get("/operator/notifications").session(operator.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.unreadCount").value(1));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM operator_notifications WHERE group_buy_id = ?",
+                Integer.class, groupBuyId)).isEqualTo(2);
+    }
+
+    @Test
     void stockPointAddressAndCsrfRulesAreEnforced() throws Exception {
         Client operator = client(true);
         Client buyer = client(false);
