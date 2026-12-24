@@ -19,3 +19,4 @@ ADR은 이 서비스의 중요한 설계 선택과 그 이유를 코드와 함�
 | [ADR-0002](0002-2026-12-24-server-session-authentication.md) | 2026-12-24 | ACCEPTED | 서버 세션과 쿠키로 로그인 상태 관리 |
 | [ADR-0003](0003-2026-12-24-db-product-images.md) | 2026-12-24 | ACCEPTED | 상품 이미지를 MySQL에 저장 |
 | [ADR-0004](0004-2026-12-24-published-product-freeze.md) | 2026-12-24 | ACCEPTED | 공동구매 공개 후 상품 정보 고정 |
+| [ADR-0005](0005-2026-12-24-toss-test-payment-confirmation.md) | 2026-12-24 | ACCEPTED | Toss 테스트 결제를 서버에서 확인하고 복구 |
