@@ -10,9 +10,12 @@ import java.util.List;
 import java.util.Optional;
 
 public interface OperatorApplicationRepository extends JpaRepository<OperatorApplication, Long> {
-    boolean existsByMemberId(Long memberId);
+    Optional<OperatorApplication> findFirstByMemberIdOrderByCreatedAtDescIdDesc(Long memberId);
 
-    Optional<OperatorApplication> findByMemberEmail(String email);
+    Optional<OperatorApplication> findFirstByMemberEmailOrderByCreatedAtDescIdDesc(String email);
+
+    @EntityGraph(attributePaths = "member")
+    List<OperatorApplication> findAllByMemberEmailOrderByCreatedAtDescIdDesc(String email);
 
     @EntityGraph(attributePaths = "member")
     List<OperatorApplication> findAllByOrderByCreatedAtDescIdDesc();

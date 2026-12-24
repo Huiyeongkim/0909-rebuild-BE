@@ -1,6 +1,6 @@
 # 공구공구 백엔드
 
-공동구매 서비스의 Spring Boot 백엔드 프로젝트다. 현재는 MySQL, Flyway, 이메일 회원가입과 세션 로그인·로그아웃, 운영자 자격 신청·관리자 승인, 회원 배송지·포인트 조회, 운영자 상품·이미지 관리, 공동구매 초안·공개·검색·자동 마감, 주문 생성·포인트/Toss 테스트 결제, 주문 취소, 가상 배송과 운영자 알림을 제공한다. 기능 명세는 [도메인](docs/group-buy-domain.md), [API](docs/group-buy-api.md) 문서를 참고한다. 설계 결정은 [ADR](docs/adr/README.md)에 기록한다.
+공동구매 서비스의 Spring Boot 백엔드 프로젝트다. 현재는 MySQL, Flyway, 이메일 회원가입과 세션 로그인·로그아웃, 운영자 자격 신청·승인·반려·재신청, 회원 배송지·포인트 조회, 운영자 상품·이미지 관리, 공동구매 초안·공개·검색·자동 마감, 주문 생성·포인트/Toss 테스트 결제, 주문 취소, 가상 배송과 운영자 알림을 제공한다. 기능 명세는 [도메인](docs/group-buy-domain.md), [API](docs/group-buy-api.md) 문서를 참고한다. 설계 결정은 [ADR](docs/adr/README.md)에 기록한다.
 
 ## 개발 에이전트 작업 규칙
 
@@ -58,7 +58,7 @@ Flyway가 애플리케이션 시작 시 `src/main/resources/db/migration/`의 �
 
 ## 운영자 자격 신청과 승인
 
-로그인 회원은 `POST /operator-applications`로 한 번 신청하고 `GET /operator-applications/me`로 상태를 확인한다. 관리자는 `GET /admin/operator-applications`에서 신청 목록을 확인하고 `POST /admin/operator-applications/{applicationId}/approval`로 대기 중인 신청을 승인한다. 승인된 회원은 다시 로그인해야 새 `OPERATOR` 역할이 세션에 적용된다. 첫 버전에는 반려·재신청 기능이 없다.
+로그인 회원은 `POST /operator-applications`로 신청하고 `GET /operator-applications/me`에서 최근 상태, `GET /operator-applications/me/history`에서 본인 이력을 확인한다. 관리자는 신청을 승인하거나 최대 500자의 사유를 적어 반려한다. 반려된 회원은 즉시 재신청할 수 있고 이전 신청은 이력으로 남는다. 승인된 회원은 다시 로그인해야 새 `OPERATOR` 역할이 세션에 적용된다.
 
 ## 상품과 이미지
 
