@@ -55,6 +55,28 @@ public class Member extends BaseEntity {
         pointBalance = Math.addExact(pointBalance, amount);
     }
 
+    public void reservePoints(long amount) {
+        if (amount < 0 || amount > Math.max(0, pointBalance - reservedPoints)) {
+            throw new IllegalStateException("사용 가능한 포인트가 부족합니다.");
+        }
+        reservedPoints = Math.addExact(reservedPoints, amount);
+    }
+
+    public void confirmReservedPoints(long amount) {
+        if (amount < 0 || amount > reservedPoints) {
+            throw new IllegalStateException("확보 포인트가 올바르지 않습니다.");
+        }
+        reservedPoints -= amount;
+        pointBalance -= amount;
+    }
+
+    public void releaseReservedPoints(long amount) {
+        if (amount < 0 || amount > reservedPoints) {
+            throw new IllegalStateException("확보 포인트가 올바르지 않습니다.");
+        }
+        reservedPoints -= amount;
+    }
+
     public void approveOperator() {
         if (role != MemberRole.MEMBER) {
             throw new IllegalStateException("일반 회원만 운영자로 승인할 수 있습니다.");
