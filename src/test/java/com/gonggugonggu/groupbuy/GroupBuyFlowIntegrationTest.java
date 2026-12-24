@@ -1,0 +1,191 @@
+package com.gonggugonggu.groupbuy;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+import java.time.Instant;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Testcontainers
+class GroupBuyFlowIntegrationTest {
+    @Container
+    static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.4");
+
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry properties) {
+        properties.add("spring.datasource.url", MYSQL::getJdbcUrl);
+        properties.add("spring.datasource.username", MYSQL::getUsername);
+        properties.add("spring.datasource.password", MYSQL::getPassword);
+    }
+
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
+    @Autowired JdbcTemplate jdbc;
+
+    @Test
+    void draftStaysPrivateAndPublishedGroupBuyIsSearchable() throws Exception {
+        Client owner = operator();
+        Client other = operator();
+        long productId = createProduct(owner);
+        MvcResult created = mvc.perform(post("/operator/group-buys").session(owner.session())
+                        .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(request(productId, "휴대용 컵 공동구매"))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("DRAFT"))
+                .andReturn();
+        long groupBuyId = id(created);
+
+        mvc.perform(get("/group-buys")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(0));
+        mvc.perform(get("/group-buys/{id}", groupBuyId)).andExpect(status().isNotFound());
+        mvc.perform(post("/operator/group-buys/{id}/open", groupBuyId).session(owner.session())
+                        .header("X-CSRF-TOKEN", owner.token()))
+                .andExpect(status().isConflict());
+
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 1};
+        long imageId = id(mvc.perform(multipart("/operator/products/{id}/images", productId)
+                        .file(new MockMultipartFile("file", "cup.png", "image/png", png))
+                        .param("kind", "THUMBNAIL").session(owner.session())
+                        .header("X-CSRF-TOKEN", owner.token()))
+                .andExpect(status().isCreated()).andReturn());
+        mvc.perform(patch("/operator/group-buys/{id}", groupBuyId).session(owner.session())
+                        .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"새 컵 공동구매\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.title").value("새 컵 공동구매"));
+        mvc.perform(post("/operator/group-buys/{id}/open", groupBuyId).session(owner.session())
+                        .header("X-CSRF-TOKEN", owner.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("OPEN"));
+
+        String publicImage = "/group-buys/" + groupBuyId + "/images/" + imageId;
+        mvc.perform(get("/group-buys").param("q", "새 컵").param("status", "OPEN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].thumbnailUrl").value(publicImage));
+        mvc.perform(get("/group-buys/{id}", groupBuyId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.productName").value("휴대용 컵"));
+        mvc.perform(get(publicImage)).andExpect(status().isOk())
+                .andExpect(content().contentType("image/png"))
+                .andExpect(content().bytes(png));
+        mvc.perform(get("/group-buys").param("q", "없는 검색어"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(get("/group-buys").param("status", "DRAFT"))
+                .andExpect(status().isBadRequest());
+
+        mvc.perform(patch("/operator/group-buys/{id}", groupBuyId).session(owner.session())
+                        .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"title\":\"공개 후 변경\"}"))
+                .andExpect(status().isConflict());
+        mvc.perform(patch("/operator/products/{id}", productId).session(owner.session())
+                        .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"공개 후 변경\"}"))
+                .andExpect(status().isConflict());
+        mvc.perform(delete("/operator/products/{id}/images/{imageId}", productId, imageId)
+                        .session(owner.session()).header("X-CSRF-TOKEN", owner.token()))
+                .andExpect(status().isConflict());
+
+        mvc.perform(get("/operator/group-buys/{id}", groupBuyId).session(other.session()))
+                .andExpect(status().isNotFound());
+        mvc.perform(post("/operator/group-buys").session(other.session())
+                        .header("X-CSRF-TOKEN", other.token()).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(request(productId, "가로채기"))))
+                .andExpect(status().isNotFound());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history "
+                + "WHERE version = '6' AND success = 1", Integer.class)).isEqualTo(1);
+    }
+
+    @Test
+    void invalidRangeAndMemberRoleAreRejected() throws Exception {
+        Client member = signupAndLogin(false);
+        mvc.perform(get("/operator/group-buys").session(member.session()))
+                .andExpect(status().isForbidden());
+        Client owner = operator();
+        long productId = createProduct(owner);
+        Map<String, Object> invalid = Map.of("productId", productId, "title", "잘못된 수량",
+                "unitPrice", 1000, "targetQuantity", 3, "maxQuantity", 2,
+                "startsAt", Instant.now().minusSeconds(10).toString(),
+                "endsAt", Instant.now().plusSeconds(3600).toString());
+        mvc.perform(post("/operator/group-buys").session(owner.session())
+                        .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(invalid)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/operator/group-buys").session(owner.session())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(request(productId, "CSRF 없음"))))
+                .andExpect(status().isForbidden());
+    }
+
+    private Map<String, Object> request(long productId, String title) {
+        return Map.of("productId", productId, "title", title, "unitPrice", 10000,
+                "targetQuantity", 2, "maxQuantity", 5,
+                "startsAt", Instant.now().minusSeconds(60).toString(),
+                "endsAt", Instant.now().plusSeconds(3600).toString());
+    }
+
+    private long createProduct(Client owner) throws Exception {
+        MvcResult created = mvc.perform(post("/operator/products").session(owner.session())
+                        .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"휴대용 컵\",\"description\":\"튼튼한 컵\",\"category\":\"생활\"}"))
+                .andExpect(status().isCreated()).andReturn();
+        return id(created);
+    }
+
+    private long id(MvcResult result) throws Exception {
+        return json.readTree(result.getResponse().getContentAsString()).get("id").asLong();
+    }
+
+    private Client operator() throws Exception {
+        return signupAndLogin(true);
+    }
+
+    private Client signupAndLogin(boolean operator) throws Exception {
+        String email = "groupbuy-" + UUID.randomUUID() + "@example.com";
+        MvcResult anonymous = mvc.perform(get("/auth/csrf")).andExpect(status().isOk()).andReturn();
+        MockHttpSession session = (MockHttpSession) anonymous.getRequest().getSession(false);
+        JsonNode csrf = json.readTree(anonymous.getResponse().getContentAsString());
+        String token = csrf.get("token").asText();
+        mvc.perform(post("/auth/signup").session(session).header("X-CSRF-TOKEN", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("email", email, "password", "password123"))))
+                .andExpect(status().isCreated());
+        if (operator) jdbc.update("UPDATE members SET role = 'OPERATOR' WHERE email = ?", email);
+        mvc.perform(post("/auth/login").session(session).header("X-CSRF-TOKEN", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("email", email, "password", "password123"))))
+                .andExpect(status().isNoContent());
+        MvcResult refreshed = mvc.perform(get("/auth/csrf").session(session)).andReturn();
+        return new Client(session, json.readTree(refreshed.getResponse().getContentAsString())
+                .get("token").asText());
+    }
+
+    private record Client(MockHttpSession session, String token) {
+    }
+}
