@@ -13,7 +13,7 @@
 
 ## 결정
 
-첫 배포안은 EC2 한 대에서 Docker Compose로 앱, MySQL, Caddy를 실행하는 것이다. 앱과 DB 포트는 외부에 열지 않고 Caddy가 HTTPS 요청을 앱에 전달한다. MySQL 데이터는 EBS에 연결된 Docker 볼륨에 보관한다. GitHub 자체 호스팅 러너를 같은 EC2에 설치하고 `main`의 CI가 성공한 뒤 배포한다. 실제 AWS 계정, 리전, 도메인을 확인한 뒤 이 결정을 확정한다.
+첫 배포안은 EC2 한 대에서 Docker Compose로 앱, MySQL, Caddy를 실행하는 것이다. 앱과 DB 포트는 외부에 열지 않고 Caddy가 HTTPS 요청을 앱에 전달한다. MySQL 데이터는 EBS에 연결된 Docker 볼륨에 보관한다. GitHub 자체 호스팅 러너를 같은 EC2에 설치하고 `main`의 CI가 성공한 뒤 배포한다. 러너와 운영 환경이 준비될 때까지 배포 변수로 실행을 차단한다. 실제 AWS 계정, 리전, 도메인을 확인한 뒤 이 결정을 확정한다.
 
 ## 검토한 대안과 선택 이유
 

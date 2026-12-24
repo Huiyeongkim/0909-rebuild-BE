@@ -15,7 +15,7 @@
 2. `/opt/gonggu/deploy`를 러너 계정 소유로 만들고 `/opt/gonggu/deploy/.env`를 직접 작성한다. [예시](.env.prod.example)의 `API_DOMAIN`, `DB_PASSWORD`, `DB_ROOT_PASSWORD`를 실제 값으로 채운다. 두 비밀번호는 서로 달라야 한다. `TOSS_SECRET_KEY`는 Toss 테스트 결제를 사용할 때만 설정한다. 파일 권한은 `600`으로 제한한다. 이 파일을 GitHub 저장소나 Actions 로그에 올리지 않는다.
 3. GitHub 저장소의 **Settings → Actions → Runners → New self-hosted runner**에서 Linux x64 명령을 받아 전용 계정으로 등록한다. 등록할 때 사용자 지정 라벨 `gonggu-production`을 추가한다. 등록 토큰과 러너 설치 파일은 저장소에 보관하지 않는다.
 4. 같은 화면의 안내에 따라 러너를 서비스로 설치·시작하고 온라인 상태를 확인한다. 러너가 온라인이 아니면 배포 작업은 대기한다.
-5. GitHub의 `production` Environment에서 배포 브랜치를 `main`으로 제한한다. 필요한 경우 승인자를 지정한다.
+5. GitHub의 `production` Environment에서 배포 브랜치를 `main`으로 제한한다. 필요한 경우 승인자를 지정한다. 러너·도메인·백업 준비가 끝난 뒤 저장소 Actions 변수 `ENABLE_PRODUCTION_DEPLOY`를 `true`로 설정한다. 변수가 없거나 다른 값이면 배포 작업은 건너뛴다.
 
 계정과 디렉터리 준비 예시(관리자 계정에서 실행):
 
@@ -40,7 +40,7 @@ test -w /opt/gonggu/deploy
 
 ## 자동 배포
 
-PR에서는 GitHub 호스팅 러너가 `./gradlew check`를 실행한다. `main` 푸시에서는 같은 검증이 성공해야 `deploy` 작업이 EC2 러너에서 시작된다. 러너는 해당 커밋으로 앱 이미지를 빌드하고 Compose/Caddy 설정을 `/opt/gonggu/deploy`에 복사한다. 서버의 `.env`는 덮어쓰지 않는다. Compose가 DB와 앱 헬스체크를 기다린 뒤 HTTPS `/actuator/health`를 확인한다. 첫 인증서 발급은 DNS 전파 상태에 따라 시간이 걸릴 수 있다.
+PR에서는 GitHub 호스팅 러너가 `./gradlew check`를 실행한다. `main` 푸시나 `main`에서 수동 실행한 워크플로에서 같은 검증이 성공하고 `ENABLE_PRODUCTION_DEPLOY=true`일 때만 `deploy` 작업이 EC2 러너에서 시작된다. 러너는 해당 커밋으로 앱 이미지를 빌드하고 Compose/Caddy 설정을 `/opt/gonggu/deploy`에 복사한다. 서버의 `.env`는 덮어쓰지 않는다. Compose가 DB와 앱 헬스체크를 기다린 뒤 HTTPS `/actuator/health`를 확인한다. 첫 인증서 발급은 DNS 전파 상태에 따라 시간이 걸릴 수 있다. 준비가 끝나면 GitHub Actions 화면에서 이 워크플로를 `main` 기준으로 수동 실행해 첫 배포를 시작한다.
 
 배포 전에는 DB가 있는 EBS 볼륨의 스냅샷을 만들고 적용할 Git 커밋을 기록한다. 자동 배포가 이미 켜져 있다면 스냅샷 주기와 복원 절차를 먼저 운영 방식에 맞게 마련한다. MySQL 데이터는 `mysql_data` 볼륨에 남는다.
 
