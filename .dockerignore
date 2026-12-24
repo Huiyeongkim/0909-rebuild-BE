@@ -1,0 +1,11 @@
+.git
+.github
+.gradle
+build
+docs
+src/test
+.env
+.env.*
+.idea
+*.iml
+.DS_Store
