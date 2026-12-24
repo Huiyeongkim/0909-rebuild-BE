@@ -1,6 +1,6 @@
 # 공구공구 백엔드
 
-공동구매 서비스의 Spring Boot 백엔드 프로젝트다. 현재는 MySQL, Flyway, 이메일 회원가입과 세션 로그인·로그아웃, 운영자 자격 신청·관리자 승인, 회원 배송지·포인트 조회, 운영자 상품·이미지 관리, 공동구매 초안·공개·검색, 주문 생성·포인트/Toss 테스트 결제와 운영자 알림을 제공한다. 기능 명세는 [도메인](docs/group-buy-domain.md), [API](docs/group-buy-api.md) 문서를 참고한다. 설계 결정은 [ADR](docs/adr/README.md)에 기록한다.
+공동구매 서비스의 Spring Boot 백엔드 프로젝트다. 현재는 MySQL, Flyway, 이메일 회원가입과 세션 로그인·로그아웃, 운영자 자격 신청·관리자 승인, 회원 배송지·포인트 조회, 운영자 상품·이미지 관리, 공동구매 초안·공개·검색, 주문 생성·포인트/Toss 테스트 결제, 모집 중 주문 취소와 운영자 알림을 제공한다. 기능 명세는 [도메인](docs/group-buy-domain.md), [API](docs/group-buy-api.md) 문서를 참고한다. 설계 결정은 [ADR](docs/adr/README.md)에 기록한다.
 
 ## 개발 에이전트 작업 규칙
 

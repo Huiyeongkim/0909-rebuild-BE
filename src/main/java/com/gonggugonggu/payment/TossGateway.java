@@ -7,5 +7,7 @@ public interface TossGateway {
 
     Optional<TossPayment> findByOrderId(String orderId);
 
+    TossPayment cancel(String paymentKey, String reason, String idempotencyKey);
+
     boolean configured();
 }

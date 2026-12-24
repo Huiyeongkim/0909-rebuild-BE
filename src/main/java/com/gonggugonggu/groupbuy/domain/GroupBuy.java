@@ -129,6 +129,13 @@ public class GroupBuy extends BaseEntity {
         reservedQuantity -= quantity;
     }
 
+    public void cancelPaidQuantity(int quantity) {
+        if (quantity < 1 || paidQuantity < quantity) {
+            throw new IllegalStateException("결제 완료 수량이 올바르지 않습니다.");
+        }
+        paidQuantity -= quantity;
+    }
+
     private void changeDetails(String title, long unitPrice, int targetQuantity,
                                int maxQuantity, Instant startsAt, Instant endsAt) {
         if (title == null || title.isBlank() || title.trim().length() > 120 || unitPrice <= 0

@@ -3,6 +3,7 @@ package com.gonggugonggu.order.domain;
 import com.gonggugonggu.address.domain.MemberAddress;
 import com.gonggugonggu.common.entity.BaseEntity;
 import com.gonggugonggu.groupbuy.domain.GroupBuy;
+import com.gonggugonggu.groupbuy.domain.GroupBuyStatus;
 import com.gonggugonggu.member.domain.Member;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -150,6 +151,35 @@ public class Order extends BaseEntity {
         }
         status = OrderStatus.EXPIRED;
         paymentStatus = PaymentStatus.EXPIRED;
+    }
+
+    public void cancelPending() {
+        if (status != OrderStatus.PAYMENT_PENDING || paymentStatus != PaymentStatus.PENDING) {
+            throw new IllegalStateException("결제 대기 주문이 아닙니다.");
+        }
+        status = OrderStatus.CANCELLED;
+        paymentStatus = PaymentStatus.CANCELLED;
+    }
+
+    public void requestCancellation() {
+        if (status != OrderStatus.PAID || paymentStatus != PaymentStatus.PAID) {
+            throw new IllegalStateException("결제 완료 주문이 아닙니다.");
+        }
+        status = OrderStatus.CANCEL_REQUESTED;
+        paymentStatus = PaymentStatus.CANCEL_PENDING;
+    }
+
+    public void completeCancellation() {
+        if (status != OrderStatus.CANCEL_REQUESTED || paymentStatus != PaymentStatus.CANCEL_PENDING) {
+            throw new IllegalStateException("취소 처리 중인 주문이 아닙니다.");
+        }
+        status = OrderStatus.CANCELLED;
+        paymentStatus = PaymentStatus.CANCELLED;
+    }
+
+    public boolean canCancel(Instant now) {
+        return groupBuy.getStatus() == GroupBuyStatus.OPEN && now.isBefore(groupBuy.getEndsAt())
+                && (status == OrderStatus.PAYMENT_PENDING || status == OrderStatus.PAID);
     }
 
     public boolean matches(Long groupBuyId, int quantity, long pointAmount, Long addressId) {
