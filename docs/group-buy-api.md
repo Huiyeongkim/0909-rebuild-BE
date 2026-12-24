@@ -19,6 +19,8 @@
 | `GET /admin/operator-applications` | 운영자 신청 목록 | 관리자만 조회 |
 | `POST /admin/operator-applications/{applicationId}/approval` | 운영자 신청 승인 | 관리자만 승인; 중복 승인 방지 |
 
+운영자 신청은 로그인 회원만 할 수 있으며 성공 시 `201`과 신청 `id`, `memberId`, `memberEmail`, `status`, `createdAt`, `updatedAt`을 반환한다. 신청 이력이 있으면 `409`, 일반 회원이 아니면 `409`를 반환한다. `GET /operator-applications/me`는 본인 신청을 같은 형식으로 반환하며 신청 이력이 없으면 `404`다. 관리자는 `GET /admin/operator-applications`에서 최신순 신청 배열을 조회하고, 대기 중인 신청 승인 시 `200`과 `APPROVED` 상태를 받는다. 없는 신청은 `404`, 중복 승인은 `409`다. 관리자 API에 일반 회원이 접근하면 `403`이다. 첫 버전에는 반려·재신청 API를 두지 않는다. 승인으로 바뀐 역할은 재로그인 후 세션에 적용된다.
+
 ### 첫 인증 API의 요청·응답
 
 - `POST /auth/signup`은 `email`, `password` JSON을 받는다. 이메일은 공백을 제거하고 소문자로 정규화해 중복을 검사한다. 비밀번호는 8~72자이며 UTF-8 기준 72바이트 이하여야 한다. 성공하면 `201`과 `id`, `email`, `signupPoints`를 반환한다. 중복 이메일은 `409`, 잘못된 입력은 `400`이다.

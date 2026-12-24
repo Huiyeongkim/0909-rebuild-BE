@@ -51,4 +51,11 @@ public class Member extends BaseEntity {
         }
         pointBalance = Math.addExact(pointBalance, amount);
     }
+
+    public void approveOperator() {
+        if (role != MemberRole.MEMBER) {
+            throw new IllegalStateException("일반 회원만 운영자로 승인할 수 있습니다.");
+        }
+        role = MemberRole.OPERATOR;
+    }
 }
