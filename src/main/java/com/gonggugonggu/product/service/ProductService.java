@@ -2,6 +2,8 @@ package com.gonggugonggu.product.service;
 
 import com.gonggugonggu.member.domain.Member;
 import com.gonggugonggu.member.repository.MemberRepository;
+import com.gonggugonggu.groupbuy.domain.GroupBuyStatus;
+import com.gonggugonggu.groupbuy.repository.GroupBuyRepository;
 import com.gonggugonggu.product.domain.Product;
 import com.gonggugonggu.product.domain.ProductImage;
 import com.gonggugonggu.product.domain.ProductImageKind;
@@ -28,11 +30,14 @@ public class ProductService {
     private final ProductRepository products;
     private final ProductImageRepository images;
     private final MemberRepository members;
+    private final GroupBuyRepository groupBuys;
 
-    public ProductService(ProductRepository products, ProductImageRepository images, MemberRepository members) {
+    public ProductService(ProductRepository products, ProductImageRepository images, MemberRepository members,
+                          GroupBuyRepository groupBuys) {
         this.products = products;
         this.images = images;
         this.members = members;
+        this.groupBuys = groupBuys;
     }
 
     @Transactional
@@ -65,6 +70,7 @@ public class ProductService {
     @Transactional
     public ProductResponse update(String email, Long productId, ProductUpdateRequest request) {
         Product product = ownedWithLock(email, productId);
+        ensureMutable(product);
         product.update(request.name(), request.description(), request.category());
         products.flush();
         return response(product);
@@ -73,6 +79,7 @@ public class ProductService {
     @Transactional
     public ProductImageResponse upload(String email, Long productId, ProductImageKind kind, byte[] content) {
         Product product = ownedWithLock(email, productId);
+        ensureMutable(product);
         if (kind == ProductImageKind.THUMBNAIL
                 && images.existsByProductIdAndKind(productId, ProductImageKind.THUMBNAIL)) {
             throw new ThumbnailAlreadyExistsException();
@@ -91,7 +98,8 @@ public class ProductService {
 
     @Transactional
     public void deleteImage(String email, Long productId, Long imageId) {
-        ownedWithLock(email, productId);
+        Product product = ownedWithLock(email, productId);
+        ensureMutable(product);
         ProductImage image = images.findByIdAndProductId(imageId, productId)
                 .orElseThrow(ProductImageNotFoundException::new);
         images.delete(image);
@@ -109,5 +117,11 @@ public class ProductService {
 
     private ProductResponse response(Product product) {
         return ProductResponse.from(product, images.findReferencesByProductIds(List.of(product.getId())));
+    }
+
+    private void ensureMutable(Product product) {
+        if (groupBuys.existsByProductIdAndStatusNot(product.getId(), GroupBuyStatus.DRAFT)) {
+            throw new IllegalStateException("공개된 공동구매의 상품은 수정할 수 없습니다.");
+        }
     }
 }
