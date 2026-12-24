@@ -2,7 +2,6 @@ package com.gonggugonggu.order.repository;
 
 import com.gonggugonggu.order.domain.Order;
 import com.gonggugonggu.order.domain.OrderStatus;
-import com.gonggugonggu.order.domain.PaymentStatus;
 import com.gonggugonggu.groupbuy.domain.GroupBuyStatus;
 import com.gonggugonggu.order.domain.ShipmentStatus;
 import jakarta.persistence.LockModeType;
@@ -37,10 +36,10 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
                             @Param("orderId") Long orderId, @Param("status") OrderStatus status,
                             Pageable pageable);
 
-    @Query("select o.id from PurchaseOrder o where o.paymentStatus = :status "
-            + "and o.paymentExpiresAt <= :now order by o.paymentExpiresAt")
-    List<Long> findExpiredIds(@Param("status") PaymentStatus status, @Param("now") Instant now,
-                              Pageable pageable);
+    @Query("select o.id from PurchaseOrder o where o.status = :status "
+            + "and o.nextRecoveryAttemptAt <= :now order by o.nextRecoveryAttemptAt, o.id")
+    List<Long> findDueRecoveryIds(@Param("status") OrderStatus status, @Param("now") Instant now,
+                                  Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from PurchaseOrder o where o.id = :id")
@@ -49,8 +48,12 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Query("select o.groupBuy.id from PurchaseOrder o where o.id = :id and o.member.email = :email")
     Optional<Long> findGroupBuyIdByIdAndMemberEmail(@Param("id") Long id, @Param("email") String email);
 
-    @Query("select o.id from PurchaseOrder o where o.status = :status order by o.updatedAt")
-    List<Long> findIdsByStatus(@Param("status") OrderStatus status, Pageable pageable);
+    @EntityGraph(attributePaths = "groupBuy")
+    @Query("select o from PurchaseOrder o where o.status = :cancelling "
+            + "or (o.status = :pending and o.paymentExpiresAt <= :now)")
+    Page<Order> findUnresolved(@Param("cancelling") OrderStatus cancelling,
+                               @Param("pending") OrderStatus pending,
+                               @Param("now") Instant now, Pageable pageable);
 
     long countByGroupBuyIdAndStatus(Long groupBuyId, OrderStatus status);
 
