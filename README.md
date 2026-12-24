@@ -1,6 +1,6 @@
 # 공구공구 백엔드
 
-공동구매 서비스의 Spring Boot 백엔드 프로젝트다. 현재는 MySQL, Flyway, 이메일 회원가입과 세션 로그인·로그아웃을 제공한다. 기능 명세는 [도메인](docs/group-buy-domain.md), [API](docs/group-buy-api.md) 문서를 참고한다. 설계 결정은 [ADR](docs/adr/README.md)에 기록한다.
+공동구매 서비스의 Spring Boot 백엔드 프로젝트다. 현재는 MySQL, Flyway, 이메일 회원가입과 세션 로그인·로그아웃, 운영자 자격 신청·관리자 승인을 제공한다. 기능 명세는 [도메인](docs/group-buy-domain.md), [API](docs/group-buy-api.md) 문서를 참고한다. 설계 결정은 [ADR](docs/adr/README.md)에 기록한다.
 
 ## 개발 에이전트 작업 규칙
 
@@ -40,11 +40,11 @@ set +a
 ./gradlew check
 ```
 
-가입·로그인 테스트는 MySQL 8.4 Testcontainers를 사용하므로 `./gradlew check`에는 실행 중인 Docker가 필요하다. Hibernate는 `validate`로 설정되어 있어 스키마를 생성하거나 변경하지 않는다.
+가입·로그인과 운영자 신청·승인 테스트는 MySQL 8.4 Testcontainers를 사용하므로 `./gradlew check`에는 실행 중인 Docker가 필요하다. Hibernate는 `validate`로 설정되어 있어 스키마를 생성하거나 변경하지 않는다.
 
 ## DB 스키마 변경
 
-Flyway가 애플리케이션 시작 시 `src/main/resources/db/migration/`의 버전 SQL을 순서대로 적용한다. `V1`은 회원과 가입 포인트 이력 테이블을 생성한다. `V2`는 기존 행의 생성 시각으로 수정 시각을 채우고 두 테이블에 `updated_at`을 추가한다. 모든 JPA 엔티티는 공통 `BaseEntity`를 상속하고 Hibernate의 생성·수정 시각 애노테이션을 사용한다.
+Flyway가 애플리케이션 시작 시 `src/main/resources/db/migration/`의 버전 SQL을 순서대로 적용한다. `V1`은 회원과 가입 포인트 이력 테이블을 생성한다. `V2`는 기존 행의 생성 시각으로 수정 시각을 채우고 두 테이블에 `updated_at`을 추가한다. `V3`는 운영자 신청 테이블을 생성한다. 모든 JPA 엔티티는 공통 `BaseEntity`를 상속하고 Hibernate의 생성·수정 시각 애노테이션을 사용한다.
 
 한 번 DB에 적용한 버전 SQL은 수정하지 않고, 변경이 필요하면 다음 버전 SQL을 추가한다. 새 SQL을 추가한 뒤에는 로컬 MySQL에서 애플리케이션을 시작해 적용 결과와 `/actuator/health`를 확인한다. 현재 CI는 MySQL Testcontainers 테스트로 `V1` 적용도 검증한다.
 
@@ -53,3 +53,7 @@ Flyway가 애플리케이션 시작 시 `src/main/resources/db/migration/`의 �
 가입 포인트는 기본 3,000점이고 `SIGNUP_BONUS_POINTS` 환경 변수로 바꿀 수 있다. 비밀번호는 해시로 저장한다. 첫 관리자 권한은 일반 회원으로 가입한 뒤 사용자가 DB에서 `members.role`을 `ADMIN`으로 변경하고 다시 로그인해 적용한다.
 
 브라우저 클라이언트는 `GET /auth/csrf`에서 받은 토큰과 세션 쿠키를 보관하고, `POST /auth/signup`, `POST /auth/login`, `POST /auth/logout` 요청에 `X-CSRF-TOKEN` 헤더를 보낸다. 로그인과 로그아웃 이후에는 CSRF 토큰을 다시 조회한다. 세션 쿠키는 `HttpOnly`, `SameSite=Lax`로 설정된다. 운영 배포에서는 HTTPS와 `Secure` 쿠키 설정을 확인한다.
+
+## 운영자 자격 신청과 승인
+
+로그인 회원은 `POST /operator-applications`로 한 번 신청하고 `GET /operator-applications/me`로 상태를 확인한다. 관리자는 `GET /admin/operator-applications`에서 신청 목록을 확인하고 `POST /admin/operator-applications/{applicationId}/approval`로 대기 중인 신청을 승인한다. 승인된 회원은 다시 로그인해야 새 `OPERATOR` 역할이 세션에 적용된다. 첫 버전에는 반려·재신청 기능이 없다.
