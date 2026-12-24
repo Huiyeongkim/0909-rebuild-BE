@@ -51,6 +51,7 @@
 | `GET /operator/products/{productId}` | 내 상품 상세 조회 | 등록 운영자만 조회 |
 | `PATCH /operator/products/{productId}` | 내 상품 수정 | 등록 운영자만 수정; 진행 중인 공동구매에 연결된 상품 수정 정책은 후속 결정 |
 | `POST /operator/products/{productId}/images` | 상품 이미지 추가 | 등록 운영자만 가능; 대표 이미지와 상세 이미지 구분; 바이너리는 DB에 저장하고 응답은 이미지 ID 반환 |
+| `GET /operator/products/{productId}/images/{imageId}` | 내 상품 이미지 조회 | 등록 운영자만 가능; 바이너리와 실제 MIME 유형 반환 |
 | `DELETE /operator/products/{productId}/images/{imageId}` | 상품 이미지 삭제 | 등록 운영자만 가능; 공개 상품의 대표 이미지 유지 |
 | `POST /operator/group-buys` | 공동구매 초안 생성 | 승인된 운영자의 본인 상품만 연결; 목표 수량·최대 판매 수량·가격·모집 기간 검증; 공개 전 대표 이미지 필요 |
 | `PATCH /operator/group-buys/{groupBuyId}` | 내 초안 수정 | 등록 운영자만 가능; 공개 후 가격·수량·마감 시각의 수정 정책은 별도 결정 |
@@ -58,6 +59,10 @@
 | `GET /operator/group-buys/{groupBuyId}/orders` | 내 공동구매 주문 목록·검색 | 등록 운영자만 가능; 선택 필터 `orderId`, `status`; 페이지 조회; 처리 실패 건 식별 |
 | `GET /operator/notifications` | 내 운영 알림 목록 조회 | 결제 완료와 목표 수량 도달 알림 반환; 최신순·페이지 조회; 응답에 읽지 않은 알림 수 포함 |
 | `PATCH /operator/notifications/{notificationId}` | 내 알림 읽음 처리 | 알림 수신 운영자만 가능; 중복 요청에도 읽음 상태 유지 |
+
+첫 상품 API는 운영자 본인 상품만 다룬다. `POST /operator/products`는 `name`, `description`, `category` JSON을 받아 `201`을 반환한다. 이름은 120자, 설명은 2,000자, 카테고리는 60자 이하의 공백 아닌 문자열이다. `GET /operator/products`는 본인 상품 배열을 최신순으로 반환하고, `GET /operator/products/{productId}`는 상세를 반환한다. `PATCH`는 제공한 필드만 수정하며 수정할 항목이 없거나 잘못된 값은 `400`이다. 다른 운영자의 상품과 없는 상품은 `404`다.
+
+이미지 추가는 `multipart/form-data`의 `file`과 `kind=THUMBNAIL|DETAIL`을 받는다. 파일당 최대 5MB이며 파일 내용의 형식 표식으로 JPEG·PNG·WebP만 허용한다. 대표 이미지는 상품당 하나이고 중복 추가는 `409`다. 성공 시 `201`과 이미지 `id`, `productId`, `kind`, `mimeType`, `sizeBytes`, `url`을 반환한다. 상품 응답의 `thumbnailUrl`과 `detailImageUrls`는 운영자 전용 이미지 조회 경로이며, 이미지 조회·삭제는 해당 상품 소유자만 가능하다. 파일 크기 초과는 `413`, 잘못된 형식은 `400`, 없는 이미지는 `404`다. 첫 버전에는 고객 공개 이미지 경로가 없으며 공동구매 공개 시 접근 규칙을 추가한다.
 
 마감 시 신규 주문을 막고 기존 결제 시도는 `주문 생성 시각 + 10분`까지 `CLOSING`에서 정리한다. 공동구매 성공 수량은 확정 시점의 값을 보존한다. 가상 배송은 성공 시 `REQUESTED`로 시작해 30초 뒤 `IN_TRANSIT`, 다시 30초 뒤 `DELIVERED`가 된다. 배송 완료 시 구매 포인트를 한 번만 적립한다. 운영자 수동 마감 API는 운영 정책이 정해질 때 추가한다.
 
