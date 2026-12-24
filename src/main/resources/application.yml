@@ -13,3 +13,10 @@ spring:
 app:
   points:
     signup-bonus: ${SIGNUP_BONUS_POINTS:3000}
+
+server:
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        same-site: lax
