@@ -28,7 +28,7 @@ MySQL 데이터는 DB EC2의 `gonggu-database_mysql_data` 볼륨에 남는다. �
 2. `/opt/gonggu/deploy`를 러너 계정 소유로 만들고 [앱 환경 변수 예시](.env.prod.example)를 참고해 `/opt/gonggu/deploy/.env`를 직접 작성한다. `DB_HOST`에는 DB EC2의 사설 주소를, `DB_PASSWORD`에는 DB EC2의 앱 계정 비밀번호를 넣는다. `API_DOMAIN`을 설정하고 파일 권한을 `600`으로 제한한다. `DB_ROOT_PASSWORD`는 앱 EC2에 두지 않는다.
 
 3. GitHub 저장소의 Settings → Actions → Runners에서 Linux ARM64 자체 호스팅 러너를 전용 계정으로 등록하고 사용자 지정 라벨 `gonggu-production`을 추가한다. 서비스로 시작한 뒤 온라인 상태를 확인한다.
-4. GitHub의 `production` Environment에서 배포 브랜치를 `main`으로 제한한다. DB 접속, 백업, 도메인과 이전 작업을 검증한 뒤 Actions 변수 `ENABLE_SPLIT_EC2_DEPLOY`를 `true`로 설정한다. 변수가 없거나 다른 값이면 앱 배포를 건너뛴다.
+4. GitHub의 `production` Environment에서 배포 브랜치를 `main`으로 제한한다. 새 DB 접속, 백업 설정과 도메인을 검증한 뒤 Actions 변수 `ENABLE_SPLIT_EC2_DEPLOY`를 `true`로 설정한다. 변수가 없거나 다른 값이면 앱 배포를 건너뛴다.
 
 공개 체험 로그인은 배포 Compose에서 기본 활성화된다. 배포 DB의 회원 ID 1이 `OPERATOR`, ID 3이 `MEMBER`인 전용 체험 계정이어야 한다. 계정이 없거나 역할이 다르면 체험 로그인은 `503`으로 실패한다. 공개 체험을 중단할 때는 앱 EC2의 `.env`에 `DEMO_LOGIN_ENABLED=false`를 설정하고 앱을 재시작한다. 체험 계정에는 실제 개인정보를 넣지 않는다.
 
@@ -40,9 +40,9 @@ PR에서는 GitHub 제공 러너가 Gradle 검증을 실행한다. `main` 푸시
 
 DB는 앱 배포 때 생성하거나 재시작하지 않는다. 앱 시작 시 Flyway가 DB 스키마를 적용한다. 스키마 변경이 포함된 배포 전에는 DB 스냅샷을 만들고 배포 커밋을 기록한다.
 
-## 기존 단일 EC2에서 이전할 때
+## 새 DB로 전환할 때
 
-기존 DB에 운영 데이터가 있다면 새 DB EC2에 빈 MySQL을 시작하는 것만으로는 데이터가 이전되지 않는다. DB 백업과 복원, 앱 접속 확인, 데이터 검증 및 전환 시점의 쓰기 중단을 별도 계획으로 수행한다. 새 앱 배포가 기존 Compose의 DB 컨테이너와 `mysql_data` 볼륨을 자동으로 삭제하지는 않는다. 새 DB 검증 후 기존 DB를 수동으로 중지하고, 복구 가능성을 확인하기 전에는 기존 볼륨을 지우지 않는다. 이전이 끝날 때까지 `ENABLE_SPLIT_EC2_DEPLOY`를 켜지 않는다.
+이번 전환은 기존 DB 데이터를 옮기지 않고 새 MySQL에서 시작한다. 앱 시작 시 Flyway가 새 DB에 스키마를 만든다. 앱 접속과 주요 흐름을 확인한 뒤 기존 단일 EC2의 DB 컨테이너를 수동으로 중지한다. 새 앱 배포는 기존 컨테이너와 `mysql_data` 볼륨을 자동으로 삭제하지 않는다.
 
 ## 상태 확인과 복구
 
