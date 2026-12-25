@@ -2,8 +2,9 @@ package com.gonggugonggu.order.controller;
 
 import com.gonggugonggu.order.domain.OrderStatus;
 import com.gonggugonggu.order.dto.OrderResponse;
-import com.gonggugonggu.order.dto.SettlementCandidateResponse;
+import com.gonggugonggu.order.dto.RefundExclusionResponse;
 import com.gonggugonggu.order.dto.OrderReturnReasonRequest;
+import com.gonggugonggu.order.dto.SettlementCandidateResponse;
 import com.gonggugonggu.order.service.OrderReturnService;
 import com.gonggugonggu.order.service.SettlementCandidateService;
 import jakarta.validation.Valid;
@@ -47,6 +48,14 @@ public class OperatorOrderController {
             @RequestParam(defaultValue = "20") int size) {
         return settlementCandidates.list(authentication.getName(), groupBuyId, page, size);
     }
+
+    @GetMapping("/refund-exclusions")
+    public Page<RefundExclusionResponse> refundExclusions(Authentication authentication,
+            @PathVariable Long groupBuyId, @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return settlementCandidates.listRefundExclusions(authentication.getName(), groupBuyId, page, size);
+    }
+
     @PostMapping("/{orderId}/return/approval")
     public OrderResponse approveReturn(Authentication authentication, @PathVariable Long groupBuyId,
                                        @PathVariable Long orderId) {

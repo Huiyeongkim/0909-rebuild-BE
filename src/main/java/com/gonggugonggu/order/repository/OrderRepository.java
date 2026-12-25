@@ -49,6 +49,16 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
             @Param("groupBuyId") Long groupBuyId, @Param("cutoff") Instant cutoff,
             Pageable pageable);
 
+    @EntityGraph(attributePaths = "groupBuy")
+    @Query("select o from PurchaseOrder o where o.groupBuy.id = :groupBuyId "
+            + "and o.groupBuy.product.owner.email = :email "
+            + "and o.status = com.gonggugonggu.order.domain.OrderStatus.CANCELLED "
+            + "and o.cancellationCompletedAt is not null "
+            + "and o.refundPolicyId = 'FULL_REFUND_V1' "
+            + "and (o.refundPointAmount > 0 or o.refundTossAmount > 0)")
+    Page<Order> findRefundExclusions(@Param("email") String email,
+                                     @Param("groupBuyId") Long groupBuyId, Pageable pageable);
+
     @Query("select o.id from PurchaseOrder o where o.status = :status "
             + "and o.nextRecoveryAttemptAt <= :now order by o.nextRecoveryAttemptAt, o.id")
     List<Long> findDueRecoveryIds(@Param("status") OrderStatus status, @Param("now") Instant now,
