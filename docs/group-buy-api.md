@@ -9,6 +9,7 @@
 | `GET /auth/csrf` | CSRF 토큰 조회 | 세션 쿠키와 함께 토큰을 받아 변경 요청의 `X-CSRF-TOKEN` 헤더에 전송 |
 | `POST /auth/signup` | 이메일·비밀번호 가입 | 이메일 중복 방지; 가입 포인트 3,000점 1회 지급; 가입만으로 로그인하지 않음 |
 | `POST /auth/login` | 기본 로그인 | 인증 성공 시 서버 세션과 `HttpOnly` 쿠키로 로그인 상태 생성 |
+| `POST /auth/demo-login` | 공개 체험 로그인 | `account`가 `OPERATOR`면 회원 ID 1, `MEMBER`면 회원 ID 3으로 세션 생성; 지정 역할 확인 |
 | `POST /auth/logout` | 로그아웃 | 현재 세션 종료; 이후 CSRF 토큰 재조회 필요 |
 | `GET /me/addresses` | 내 배송지 목록 조회 | 본인 배송지만 반환 |
 | `POST /me/addresses` | 배송지 등록 | 수령인·연락처·우편번호·주소 입력; 기본 배송지 지정 가능 |
@@ -29,6 +30,7 @@
 
 - `POST /auth/signup`은 `email`, `password` JSON을 받는다. 이메일은 공백을 제거하고 소문자로 정규화해 중복을 검사한다. 비밀번호는 8~72자이며 UTF-8 기준 72바이트 이하여야 한다. 성공하면 `201`과 `id`, `email`, `signupPoints`를 반환한다. 중복 이메일은 `409`, 잘못된 입력은 `400`이다.
 - `POST /auth/login`은 같은 두 필드를 받아 성공 시 `204`와 세션 쿠키를 반환한다. 잘못된 자격 증명은 `401`이며 어떤 필드가 틀렸는지 구분하지 않는다.
+- `POST /auth/demo-login`은 `account`가 `OPERATOR` 또는 `MEMBER`인 JSON을 받는다. 임의 회원 ID는 받지 않는다. 서버는 운영자 ID 1, 일반 회원 ID 3의 현재 역할을 확인하고 기존 로그인과 같은 세션·CSRF 갱신 흐름으로 `204`를 반환한다. 계정이 없거나 역할이 다르거나 체험 로그인이 비활성화된 경우 `503`과 `DEMO_LOGIN_UNAVAILABLE`을 반환한다. 잘못된 `account`는 `400`이다. 일반 실행 환경에서는 `DEMO_LOGIN_ENABLED=false`가 기본값이며 공개 체험 배포 Compose에서 활성화한다.
 - `POST /auth/logout`은 성공 시 `204`를 반환한다. 로그인 전후와 로그아웃 후에는 `GET /auth/csrf`로 토큰을 새로 받을 수 있다.
 - 변경 요청은 세션 쿠키와 `X-CSRF-TOKEN` 헤더가 필요하다. 토큰이 없거나 틀리면 `403`, 보호된 API에 로그인 없이 접근하면 `401`이다. 오류 본문은 `code`, `message`를 포함한다.
 
