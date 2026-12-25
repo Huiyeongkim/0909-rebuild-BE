@@ -38,21 +38,48 @@ jobs:
             exit 1
           fi
 
-  deploy:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.ENABLE_PRODUCTION_DEPLOY == 'true'
+  build-image:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: check
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build and publish application image
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build --platform linux/arm64 --tag "$image" .
+          docker push "$image"
+      - name: Log out from GHCR
+        if: always()
+        run: docker logout ghcr.io
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.ENABLE_SPLIT_EC2_DEPLOY == 'true'
+    needs: build-image
     runs-on: [self-hosted, linux, ARM64, gonggu-production]
     environment: production
+    permissions:
+      contents: read
+      packages: read
     concurrency:
       group: backend-production
       cancel-in-progress: false
     env:
       DEPLOY_DIR: /opt/gonggu/deploy
-      APP_IMAGE_TAG: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Select published image
+        run: echo "APP_IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_SHA}" >> "$GITHUB_ENV"
       - name: Check deployment configuration
         run: |
           test -s "$DEPLOY_DIR/.env"
@@ -60,12 +87,19 @@ jobs:
           command -v docker
           command -v curl
           docker compose --env-file "$DEPLOY_DIR/.env" -f deploy/compose.prod.yaml config --quiet
-      - name: Build application image
-        run: docker build --tag "gonggu-backend:${APP_IMAGE_TAG}" .
       - name: Update Compose files
         run: |
           install -m 644 deploy/compose.prod.yaml "$DEPLOY_DIR/compose.prod.yaml"
           install -m 644 deploy/Caddyfile "$DEPLOY_DIR/Caddyfile"
+      - name: Pull application image
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull "$APP_IMAGE"
+      - name: Log out from GHCR
+        if: always()
+        run: docker logout ghcr.io
       - name: Start services and wait for health checks
         run: |
           docker compose --env-file "$DEPLOY_DIR/.env" -f "$DEPLOY_DIR/compose.prod.yaml" up -d --no-build --wait

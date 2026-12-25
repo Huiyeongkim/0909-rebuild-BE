@@ -1,11 +1,11 @@
 # ADR-0012: 단일 EC2에서 Docker Compose로 백엔드 배포
 
 - 작성일: 2026-12-24
-- 상태: PROPOSED
+- 상태: SUPERSEDED
 - 결정일: 미정
 - 관련 명세: [도메인 명세](../group-buy-domain.md), [API 명세](../group-buy-api.md)
-- 관련 구현: [Dockerfile](../../Dockerfile), [Compose 구성](../../deploy/compose.prod.yaml), [CI/CD](../../.github/workflows/ci.yml), [배포 안내](../../deploy/README-ec2.md)
-- 대체 관계: 없음
+- 관련 구현: 당시 구성은 Git 이력에 보존됨. 현재 구현은 [ADR-0016](0016-2026-12-25-split-ec2-ghcr-deployment.md) 참고
+- 대체 관계: [ADR-0016](0016-2026-12-25-split-ec2-ghcr-deployment.md)로 대체
 
 ## 맥락
 
