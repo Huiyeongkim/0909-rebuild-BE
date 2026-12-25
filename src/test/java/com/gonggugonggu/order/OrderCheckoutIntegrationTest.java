@@ -280,6 +280,9 @@ class OrderCheckoutIntegrationTest {
                 .andExpect(jsonPath("$.refundTossAmount").value(0));
         mvc.perform(get("/me/points").session(buyer.session()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.reservedPoints").value(0));
+        mvc.perform(get("/operator/group-buys/{id}/orders/refund-exclusions", groupBuyId)
+                        .session(operator.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
         assertThat(jdbc.queryForObject("SELECT reserved_quantity FROM group_buys WHERE id = ?",
                 Integer.class, groupBuyId)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions "
@@ -323,7 +326,10 @@ class OrderCheckoutIntegrationTest {
                 .andExpect(jsonPath("$.content[0].orderId").value(eligibleId))
                 .andExpect(jsonPath("$.content[0].grossOrderAmount").value(1000))
                 .andExpect(jsonPath("$.content[0].pointAmount").value(1000))
-                .andExpect(jsonPath("$.content[0].tossAmount").value(0));
+                .andExpect(jsonPath("$.content[0].tossAmount").value(0))
+                .andExpect(jsonPath("$.content[0].platformFeeRatePercent").value(5))
+                .andExpect(jsonPath("$.content[0].platformFeeAmount").value(50))
+                .andExpect(jsonPath("$.content[0].estimatedSellerAmount").value(950));
         jdbc.update("UPDATE orders SET return_status = 'REQUESTED' WHERE id = ?", eligibleId);
         mvc.perform(get(path).session(operator.session()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
@@ -332,6 +338,7 @@ class OrderCheckoutIntegrationTest {
     @Test
     void approvedReturnRecordsFullRefundAfterCompletion() throws Exception {
         Client operator = client(true);
+        Client otherOperator = client(true);
         Client buyer = client(false);
         long groupBuyId = openGroupBuy(operator, 3000);
         long orderId = id(mvc.perform(post("/group-buys/{id}/orders", groupBuyId)
@@ -357,6 +364,21 @@ class OrderCheckoutIntegrationTest {
                 .andExpect(jsonPath("$.cancellationCompletedAt").isNotEmpty())
                 .andExpect(jsonPath("$.refundPolicyId").value("FULL_REFUND_V1"))
                 .andExpect(jsonPath("$.refundPointAmount").value(3000));
+
+        String path = "/operator/group-buys/" + groupBuyId + "/orders/refund-exclusions";
+        mvc.perform(get(path).session(buyer.session())).andExpect(status().isForbidden());
+        mvc.perform(get(path).session(otherOperator.session())).andExpect(status().isNotFound());
+        mvc.perform(get(path).session(operator.session()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].orderId").value(orderId))
+                .andExpect(jsonPath("$.content[0].cancellationReason").value("RETURN_APPROVED"))
+                .andExpect(jsonPath("$.content[0].cancellationCompletedAt").isNotEmpty())
+                .andExpect(jsonPath("$.content[0].refundPointAmount").value(3000))
+                .andExpect(jsonPath("$.content[0].refundTossAmount").value(0))
+                .andExpect(jsonPath("$.content[0].totalRefundAmount").value(3000));
+        mvc.perform(get(path).session(operator.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
     }
 
     @Test
@@ -388,6 +410,9 @@ class OrderCheckoutIntegrationTest {
         mvc.perform(post(path).session(buyer.session()).header("X-CSRF-TOKEN", buyer.token())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"불량\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.returnStatus").value("REQUESTED"));
+        mvc.perform(get("/operator/group-buys/{id}/orders/refund-exclusions", groupBuyId)
+                        .session(operator.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
         mvc.perform(post(path).session(buyer.session()).header("X-CSRF-TOKEN", buyer.token())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"또 요청\"}"))
                 .andExpect(status().isConflict());
