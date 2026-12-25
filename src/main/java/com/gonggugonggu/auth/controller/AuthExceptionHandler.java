@@ -2,6 +2,7 @@ package com.gonggugonggu.auth.controller;
 
 import com.gonggugonggu.auth.dto.ApiError;
 import com.gonggugonggu.auth.exception.DuplicateEmailException;
+import com.gonggugonggu.auth.exception.DemoLoginUnavailableException;
 import com.gonggugonggu.auth.exception.InvalidPasswordException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -13,6 +14,12 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 @RestControllerAdvice
 public class AuthExceptionHandler {
+    @ExceptionHandler(DemoLoginUnavailableException.class)
+    ResponseEntity<ApiError> demoLoginUnavailable() {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(new ApiError("DEMO_LOGIN_UNAVAILABLE", "체험 계정을 사용할 수 없습니다."));
+    }
+
     @ExceptionHandler(DuplicateEmailException.class)
     ResponseEntity<ApiError> duplicateEmail() {
         return ResponseEntity.status(HttpStatus.CONFLICT)

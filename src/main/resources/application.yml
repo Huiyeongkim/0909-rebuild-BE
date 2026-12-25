@@ -15,6 +15,8 @@ spring:
       max-request-size: 6MB
 
 app:
+  demo-login:
+    enabled: ${DEMO_LOGIN_ENABLED:false}
   points:
     signup-bonus: ${SIGNUP_BONUS_POINTS:3000}
     purchase-reward-rate-bps: ${PURCHASE_REWARD_RATE_BPS:100}

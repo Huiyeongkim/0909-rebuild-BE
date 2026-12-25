@@ -1,8 +1,10 @@
 package com.gonggugonggu.auth.controller;
 
+import com.gonggugonggu.auth.dto.DemoLoginRequest;
 import com.gonggugonggu.auth.dto.LoginRequest;
 import com.gonggugonggu.auth.dto.SignupRequest;
 import com.gonggugonggu.auth.dto.SignupResponse;
+import com.gonggugonggu.auth.service.DemoLoginService;
 import com.gonggugonggu.auth.service.SignupService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -29,14 +31,17 @@ import java.util.Locale;
 @RequestMapping("/auth")
 public class AuthController {
     private final SignupService signupService;
+    private final DemoLoginService demoLoginService;
     private final AuthenticationManager authenticationManager;
     private final SessionAuthenticationStrategy sessionAuthenticationStrategy;
     private final SecurityContextRepository securityContextRepository;
 
-    public AuthController(SignupService signupService, AuthenticationManager authenticationManager,
+    public AuthController(SignupService signupService, DemoLoginService demoLoginService,
+                          AuthenticationManager authenticationManager,
                           SessionAuthenticationStrategy sessionAuthenticationStrategy,
                           SecurityContextRepository securityContextRepository) {
         this.signupService = signupService;
+        this.demoLoginService = demoLoginService;
         this.authenticationManager = authenticationManager;
         this.sessionAuthenticationStrategy = sessionAuthenticationStrategy;
         this.securityContextRepository = securityContextRepository;
@@ -59,6 +64,17 @@ public class AuthController {
         Authentication authentication = authenticationManager.authenticate(
                 UsernamePasswordAuthenticationToken.unauthenticated(
                         credentials.email().trim().toLowerCase(Locale.ROOT), credentials.password()));
+        return createSession(authentication, request, response);
+    }
+
+    @PostMapping("/demo-login")
+    public ResponseEntity<Void> demoLogin(@Valid @RequestBody DemoLoginRequest credentials,
+                                          HttpServletRequest request, HttpServletResponse response) {
+        return createSession(demoLoginService.authenticate(credentials.account()), request, response);
+    }
+
+    private ResponseEntity<Void> createSession(Authentication authentication,
+                                               HttpServletRequest request, HttpServletResponse response) {
         sessionAuthenticationStrategy.onAuthentication(authentication, request, response);
         SecurityContext context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(authentication);

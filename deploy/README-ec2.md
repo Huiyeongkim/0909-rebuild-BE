@@ -13,6 +13,8 @@
 
 1. EC2에 전용 Linux 계정을 만들고 Docker 그룹에 추가한다. 그룹 변경 후 해당 계정의 세션을 새로 시작한다.
 2. `/opt/gonggu/deploy`를 러너 계정 소유로 만들고 `/opt/gonggu/deploy/.env`를 직접 작성한다. [예시](.env.prod.example)의 `API_DOMAIN`, `DB_PASSWORD`, `DB_ROOT_PASSWORD`를 실제 값으로 채운다. 두 비밀번호는 서로 달라야 한다. `TOSS_SECRET_KEY`는 Toss 테스트 결제를 사용할 때만 설정한다. 파일 권한은 `600`으로 제한한다. 이 파일을 GitHub 저장소나 Actions 로그에 올리지 않는다.
+
+공개 체험 로그인은 배포 Compose에서 기본 활성화된다. 배포 DB의 회원 ID 1이 `OPERATOR`, ID 3이 `MEMBER`인 전용 체험 계정이어야 한다. 계정이 없거나 역할이 다르면 체험 로그인은 `503`으로 실패한다. 공개 체험을 중단할 때는 서버 `.env`에 `DEMO_LOGIN_ENABLED=false`를 설정하고 앱을 재시작한다. 체험 계정에는 실제 개인정보를 넣지 않는다.
 3. GitHub 저장소의 **Settings → Actions → Runners → New self-hosted runner**에서 Linux ARM64 명령을 받아 전용 계정으로 등록한다. 등록할 때 사용자 지정 라벨 `gonggu-production`을 추가한다. 등록 토큰과 러너 설치 파일은 저장소에 보관하지 않는다.
 4. 같은 화면의 안내에 따라 러너를 서비스로 설치·시작하고 온라인 상태를 확인한다. 러너가 온라인이 아니면 배포 작업은 대기한다.
 5. GitHub의 `production` Environment에서 배포 브랜치를 `main`으로 제한한다. 필요한 경우 승인자를 지정한다. 러너·도메인·백업 준비가 끝난 뒤 저장소 Actions 변수 `ENABLE_PRODUCTION_DEPLOY`를 `true`로 설정한다. 변수가 없거나 다른 값이면 배포 작업은 건너뛴다.
