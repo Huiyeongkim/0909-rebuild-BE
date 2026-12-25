@@ -26,7 +26,8 @@ ADR은 이 서비스의 중요한 설계 선택과 그 이유를 코드와 함�
 | [ADR-0009](0009-2026-12-24-operator-reapplication-history.md) | 2026-12-24 | ACCEPTED | 운영자 신청 반려 후 새 신청을 이력으로 보존 |
 | [ADR-0010](0010-2026-12-24-order-return-refund.md) | 2026-12-24 | ACCEPTED | 가상 배송 주문의 반품 심사와 전액 환불 |
 | [ADR-0011](0011-2026-12-24-indefinite-points.md) | 2026-12-24 | ACCEPTED | 첫 버전 포인트를 유효기간 없이 유지 |
-| [ADR-0012](0012-2026-12-24-single-ec2-docker-deployment.md) | 2026-12-24 | PROPOSED | 단일 EC2에서 Docker Compose로 백엔드 배포 |
+| [ADR-0012](0012-2026-12-24-single-ec2-docker-deployment.md) | 2026-12-24 | SUPERSEDED | 단일 EC2에서 Docker Compose로 백엔드 배포 |
 | [ADR-0013](0013-2026-12-24-order-recovery-scheduling.md) | 2026-12-24 | ACCEPTED | 결제 만료·취소 복구 시도 간격과 미해결 건 조회 |
 | [ADR-0014](0014-2026-12-24-cancellation-record-settlement-candidates.md) | 2026-12-24 | ACCEPTED | 취소 기록과 정산 대상 후보를 주문 상태에서 조회 |
 | [ADR-0015](0015-2026-12-25-settlement-preview-policy.md) | 2026-12-25 | ACCEPTED | 시연용 5% 수수료·플랫폼 부담 포인트와 환불 제외 내역 |
+| [ADR-0016](0016-2026-12-25-split-ec2-ghcr-deployment.md) | 2026-12-25 | ACCEPTED | DB·앱 EC2 분리와 GHCR 이미지 배포 |
