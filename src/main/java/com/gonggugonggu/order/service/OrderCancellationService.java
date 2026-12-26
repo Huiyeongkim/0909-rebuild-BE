@@ -18,6 +18,7 @@ import com.gonggugonggu.payment.TossPaymentException;
 import com.gonggugonggu.payment.TossUnavailableException;
 import com.gonggugonggu.point.domain.PointTransaction;
 import com.gonggugonggu.point.repository.PointTransactionRepository;
+import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -31,16 +32,19 @@ public class OrderCancellationService {
     private final PointTransactionRepository points;
     private final TossGateway toss;
     private final OrderPaymentSettlement settlement;
+    private final EntityManager entityManager;
 
     public OrderCancellationService(OrderRepository orders, GroupBuyRepository groupBuys,
                                     MemberRepository members, PointTransactionRepository points,
-                                    TossGateway toss, OrderPaymentSettlement settlement) {
+                                    TossGateway toss, OrderPaymentSettlement settlement,
+                                    EntityManager entityManager) {
         this.orders = orders;
         this.groupBuys = groupBuys;
         this.members = members;
         this.points = points;
         this.toss = toss;
         this.settlement = settlement;
+        this.entityManager = entityManager;
     }
 
     @Transactional
@@ -82,7 +86,7 @@ public class OrderCancellationService {
         if (order.getStatus() != OrderStatus.PAID) {
             throw new IllegalStateException("취소 가능한 주문이 아닙니다.");
         }
-        groupBuy.cancelPaidQuantity(order.getQuantity());
+        decreasePaidQuantity(groupBuy, order.getQuantity());
         order.requestCancellation(Instant.now(), CancellationReason.CUSTOMER_REQUEST);
         if (groupBuy.getStatus() == GroupBuyStatus.SUCCEEDED) order.cancelRequestedShipment();
         if (order.getTossAmount() == 0) {
@@ -128,7 +132,7 @@ public class OrderCancellationService {
         GroupBuy groupBuy = groupBuys.findWithLockById(candidate.getGroupBuy().getId()).orElseThrow();
         Order order = orders.findWithLockById(orderId).orElseThrow();
         if (groupBuy.getStatus() != GroupBuyStatus.FAILED || order.getStatus() != OrderStatus.PAID) return;
-        groupBuy.cancelPaidQuantity(order.getQuantity());
+        decreasePaidQuantity(groupBuy, order.getQuantity());
         order.requestCancellation(Instant.now(), CancellationReason.GROUP_BUY_FAILED);
         if (order.getTossAmount() == 0) {
             Member member = members.findWithLockByEmail(order.getMember().getEmail()).orElseThrow();
@@ -143,6 +147,13 @@ public class OrderCancellationService {
                 || order.getTossAmount() != remote.totalAmount()) {
             throw new TossPaymentException("Toss 취소 정보가 주문과 일치하지 않습니다.");
         }
+    }
+
+    void decreasePaidQuantity(GroupBuy groupBuy, int quantity) {
+        if (groupBuys.decreasePaidQuantityIfEnough(groupBuy.getId(), quantity, Instant.now()) != 1) {
+            throw new IllegalStateException("결제 완료 수량이 올바르지 않습니다.");
+        }
+        entityManager.refresh(groupBuy);
     }
 
     void complete(Order order, Member member) {
