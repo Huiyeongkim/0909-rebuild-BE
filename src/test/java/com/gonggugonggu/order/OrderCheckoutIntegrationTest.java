@@ -2,9 +2,11 @@ package com.gonggugonggu.order;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.gonggugonggu.groupbuy.repository.GroupBuyRepository;
+import com.gonggugonggu.order.domain.OrderStatus;
 import com.gonggugonggu.order.dto.OrderRequest;
-import com.gonggugonggu.order.service.OrderExpiryService;
 import com.gonggugonggu.order.service.OrderCancellationService;
+import com.gonggugonggu.order.service.OrderExpiryService;
 import com.gonggugonggu.order.service.OrderService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,6 +20,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -31,6 +34,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -58,6 +62,8 @@ class OrderCheckoutIntegrationTest {
     @Autowired OrderExpiryService expiry;
     @Autowired OrderService orders;
     @Autowired OrderCancellationService cancellation;
+    @Autowired GroupBuyRepository groupBuys;
+    @Autowired TransactionTemplate transactions;
 
     @Test
     void mixedPaymentReservesPointsAndExpiresWithoutDuplicate() throws Exception {
@@ -257,6 +263,86 @@ class OrderCheckoutIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(3000));
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions "
                 + "WHERE event_key = ?", Integer.class, "order-refund:" + orderId)).isEqualTo(1);
+    }
+
+    @Test
+    void concurrentCancellationsDecreasePaidQuantityOncePerOrder() throws Exception {
+        Client operator = client(true);
+        Client first = client(false);
+        Client second = client(false);
+        long groupBuyId = openGroupBuy(operator, 3000);
+        long firstOrderId = orders.create(first.email(), groupBuyId, UUID.randomUUID().toString(),
+                new OrderRequest(1, 3000L, address(first))).id();
+        long secondOrderId = orders.create(second.email(), groupBuyId, UUID.randomUUID().toString(),
+                new OrderRequest(1, 3000L, address(second))).id();
+        CountDownLatch start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(3)) {
+            var firstCancel = pool.submit(() -> {
+                start.await();
+                return cancellation.request(first.email(), firstOrderId).status();
+            });
+            var duplicate = pool.submit(() -> {
+                start.await();
+                return cancellation.request(first.email(), firstOrderId).status();
+            });
+            var secondCancel = pool.submit(() -> {
+                start.await();
+                return cancellation.request(second.email(), secondOrderId).status();
+            });
+            start.countDown();
+            assertThat(firstCancel.get(10, TimeUnit.SECONDS)).isEqualTo(OrderStatus.CANCELLED);
+            assertThat(duplicate.get(10, TimeUnit.SECONDS)).isEqualTo(OrderStatus.CANCELLED);
+            assertThat(secondCancel.get(10, TimeUnit.SECONDS)).isEqualTo(OrderStatus.CANCELLED);
+        }
+        assertThat(jdbc.queryForObject("SELECT paid_quantity FROM group_buys WHERE id = ?",
+                Integer.class, groupBuyId)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions WHERE event_key IN (?, ?)",
+                Integer.class, "order-refund:" + firstOrderId, "order-refund:" + secondOrderId)).isEqualTo(2);
+    }
+
+    @Test
+    void conditionalPaidQuantityUpdateAllowsOnlyOneCompetingDecrease() throws Exception {
+        Client operator = client(true);
+        Client buyer = client(false);
+        long groupBuyId = openGroupBuy(operator, 3000);
+        orders.create(buyer.email(), groupBuyId, UUID.randomUUID().toString(),
+                new OrderRequest(1, 3000L, address(buyer)));
+        CountDownLatch start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> {
+                start.await();
+                return transactions.execute(status -> groupBuys.decreasePaidQuantityIfEnough(
+                        groupBuyId, 1, Instant.now()));
+            });
+            var second = pool.submit(() -> {
+                start.await();
+                return transactions.execute(status -> groupBuys.decreasePaidQuantityIfEnough(
+                        groupBuyId, 1, Instant.now()));
+            });
+            start.countDown();
+            assertThat(first.get(10, TimeUnit.SECONDS) + second.get(10, TimeUnit.SECONDS)).isEqualTo(1);
+        }
+        assertThat(jdbc.queryForObject("SELECT paid_quantity FROM group_buys WHERE id = ?",
+                Integer.class, groupBuyId)).isZero();
+    }
+
+    @Test
+    void cancellationRollsBackWhenPaidQuantityIsInsufficient() throws Exception {
+        Client operator = client(true);
+        Client buyer = client(false);
+        long groupBuyId = openGroupBuy(operator, 3000);
+        long orderId = orders.create(buyer.email(), groupBuyId, UUID.randomUUID().toString(),
+                new OrderRequest(1, 3000L, address(buyer))).id();
+        jdbc.update("UPDATE group_buys SET paid_quantity = 0 WHERE id = ?", groupBuyId);
+
+        assertThatThrownBy(() -> cancellation.request(buyer.email(), orderId))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(jdbc.queryForObject("SELECT status FROM orders WHERE id = ?", String.class, orderId))
+                .isEqualTo("PAID");
+        assertThat(jdbc.queryForObject("SELECT point_balance FROM members WHERE email = ?",
+                Long.class, buyer.email())).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions WHERE event_key = ?",
+                Integer.class, "order-refund:" + orderId)).isZero();
     }
 
     @Test

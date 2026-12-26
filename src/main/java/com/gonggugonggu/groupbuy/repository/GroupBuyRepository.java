@@ -8,6 +8,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -43,6 +44,12 @@ public interface GroupBuyRepository extends JpaRepository<GroupBuy, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select g from GroupBuy g where g.id = :id")
     Optional<GroupBuy> findWithLockById(@Param("id") Long id);
+
+    @Modifying(flushAutomatically = true)
+    @Query("update GroupBuy g set g.paidQuantity = g.paidQuantity - :quantity, g.updatedAt = :now "
+            + "where g.id = :id and :quantity > 0 and g.paidQuantity >= :quantity")
+    int decreasePaidQuantityIfEnough(@Param("id") Long id, @Param("quantity") int quantity,
+                                     @Param("now") Instant now);
 
     @Query("select g.id from GroupBuy g where g.status = :status and g.endsAt <= :now order by g.endsAt")
     List<Long> findDueIds(@Param("status") GroupBuyStatus status, @Param("now") Instant now,

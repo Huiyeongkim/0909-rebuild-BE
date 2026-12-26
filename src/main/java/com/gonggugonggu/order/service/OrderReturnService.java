@@ -52,7 +52,7 @@ public class OrderReturnService {
         Order order = ownedLockedOrder(email, groupBuyId, orderId);
         GroupBuy groupBuy = order.getGroupBuy();
         order.approveReturn(Instant.now());
-        groupBuy.cancelPaidQuantity(order.getQuantity());
+        cancellation.decreasePaidQuantity(groupBuy, order.getQuantity());
         if (order.getTossAmount() == 0) {
             Member member = members.findWithLockByEmail(order.getMember().getEmail()).orElseThrow();
             cancellation.complete(order, member);
