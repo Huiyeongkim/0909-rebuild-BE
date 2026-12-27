@@ -12,6 +12,7 @@ import com.gonggugonggu.product.dto.ProductImageResponse;
 import com.gonggugonggu.product.dto.ProductRequest;
 import com.gonggugonggu.product.dto.ProductResponse;
 import com.gonggugonggu.product.dto.ProductUpdateRequest;
+import com.gonggugonggu.product.exception.ProductChangeConflictException;
 import com.gonggugonggu.product.exception.ProductImageNotFoundException;
 import com.gonggugonggu.product.exception.ProductNotFoundException;
 import com.gonggugonggu.product.exception.ThumbnailAlreadyExistsException;
@@ -21,6 +22,7 @@ import com.gonggugonggu.product.repository.ProductRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -50,7 +52,7 @@ public class ProductService {
 
     @Transactional(readOnly = true)
     public List<ProductResponse> list(String email) {
-        List<Product> owned = products.findAllByOwnerEmailOrderByCreatedAtDescIdDesc(email);
+        List<Product> owned = products.findAllByOwnerEmailAndArchivedAtIsNullOrderByCreatedAtDescIdDesc(email);
         if (owned.isEmpty()) {
             return List.of();
         }
@@ -74,6 +76,25 @@ public class ProductService {
         product.update(request.name(), request.description(), request.category());
         products.flush();
         return response(product);
+    }
+
+    @Transactional
+    public void delete(String email, Long productId) {
+        Product product = ownedWithLock(email, productId);
+        var linked = groupBuys.findAllByProductId(productId);
+        if (linked.stream().anyMatch(buy -> buy.getStatus() == GroupBuyStatus.DRAFT
+                || buy.getStatus() == GroupBuyStatus.SCHEDULED
+                || buy.getStatus() == GroupBuyStatus.OPEN
+                || buy.getStatus() == GroupBuyStatus.CLOSING)) {
+            throw new ProductChangeConflictException("연결된 초안·예약·진행 중 공동구매를 먼저 정리해 주세요.");
+        }
+        if (!linked.isEmpty()) {
+            product.archive(Instant.now());
+            return;
+        }
+        images.deleteAllByProductId(productId);
+        images.flush();
+        products.delete(product);
     }
 
     @Transactional
@@ -102,16 +123,20 @@ public class ProductService {
         ensureMutable(product);
         ProductImage image = images.findByIdAndProductId(imageId, productId)
                 .orElseThrow(ProductImageNotFoundException::new);
+        if (image.getKind() == ProductImageKind.THUMBNAIL
+                && groupBuys.existsByProductIdAndStatus(productId, GroupBuyStatus.SCHEDULED)) {
+            throw new ProductChangeConflictException("예약된 공동구매가 있어 대표 이미지를 삭제할 수 없습니다.");
+        }
         images.delete(image);
     }
 
     private Product owned(String email, Long productId) {
-        return products.findByIdAndOwnerEmail(productId, email)
+        return products.findByIdAndOwnerEmailAndArchivedAtIsNull(productId, email)
                 .orElseThrow(ProductNotFoundException::new);
     }
 
     private Product ownedWithLock(String email, Long productId) {
-        return products.findWithLockByIdAndOwnerEmail(productId, email)
+        return products.findWithLockByIdAndOwnerEmailAndArchivedAtIsNull(productId, email)
                 .orElseThrow(ProductNotFoundException::new);
     }
 
@@ -120,7 +145,9 @@ public class ProductService {
     }
 
     private void ensureMutable(Product product) {
-        if (groupBuys.existsByProductIdAndStatusNot(product.getId(), GroupBuyStatus.DRAFT)) {
+        if (groupBuys.existsByProductIdAndStatusIn(product.getId(), List.of(
+                GroupBuyStatus.OPEN, GroupBuyStatus.CLOSING,
+                GroupBuyStatus.SUCCEEDED, GroupBuyStatus.FAILED))) {
             throw new IllegalStateException("공개된 공동구매의 상품은 수정할 수 없습니다.");
         }
     }

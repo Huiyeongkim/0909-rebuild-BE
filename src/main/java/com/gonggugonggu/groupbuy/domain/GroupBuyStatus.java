@@ -1,5 +1,5 @@
 package com.gonggugonggu.groupbuy.domain;
 
 public enum GroupBuyStatus {
-    DRAFT, OPEN, CLOSING, SUCCEEDED, FAILED
+    DRAFT, SCHEDULED, OPEN, CLOSING, SUCCEEDED, FAILED
 }

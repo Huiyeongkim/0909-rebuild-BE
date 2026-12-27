@@ -16,6 +16,8 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.time.Instant;
+
 @Entity
 @Table(name = "products")
 @Getter
@@ -38,6 +40,9 @@ public class Product extends BaseEntity {
     @Column(nullable = false, length = 60)
     private String category;
 
+    @Column(name = "archived_at")
+    private Instant archivedAt;
+
     private Product(Member owner, String name, String description, String category) {
         if (owner.getRole() != MemberRole.OPERATOR) {
             throw new IllegalStateException("승인된 운영자만 상품을 등록할 수 있습니다.");
@@ -57,6 +62,13 @@ public class Product extends BaseEntity {
         changeDetails(name == null ? this.name : name,
                 description == null ? this.description : description,
                 category == null ? this.category : category);
+    }
+
+    public void archive(Instant now) {
+        if (archivedAt != null) {
+            throw new IllegalStateException("이미 보관된 상품입니다.");
+        }
+        archivedAt = now;
     }
 
     private void changeDetails(String name, String description, String category) {

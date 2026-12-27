@@ -9,10 +9,10 @@ import java.util.List;
 import java.util.Optional;
 
 public interface ProductRepository extends JpaRepository<Product, Long> {
-    List<Product> findAllByOwnerEmailOrderByCreatedAtDescIdDesc(String email);
+    List<Product> findAllByOwnerEmailAndArchivedAtIsNullOrderByCreatedAtDescIdDesc(String email);
 
-    Optional<Product> findByIdAndOwnerEmail(Long id, String email);
+    Optional<Product> findByIdAndOwnerEmailAndArchivedAtIsNull(Long id, String email);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    Optional<Product> findWithLockByIdAndOwnerEmail(Long id, String email);
+    Optional<Product> findWithLockByIdAndOwnerEmailAndArchivedAtIsNull(Long id, String email);
 }

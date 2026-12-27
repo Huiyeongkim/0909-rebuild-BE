@@ -58,6 +58,12 @@ public class ProductController {
         return service.update(authentication.getName(), productId, request);
     }
 
+    @DeleteMapping("/{productId}")
+    public ResponseEntity<Void> delete(Authentication authentication, @PathVariable Long productId) {
+        service.delete(authentication.getName(), productId);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping(value = "/{productId}/images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<ProductImageResponse> upload(Authentication authentication, @PathVariable Long productId,
                                                        @RequestParam ProductImageKind kind,
