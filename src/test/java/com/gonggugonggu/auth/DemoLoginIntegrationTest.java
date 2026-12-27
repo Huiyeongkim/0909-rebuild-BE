@@ -50,13 +50,15 @@ class DemoLoginIntegrationTest {
     @Test
     void onlyFixedAccountsWithExpectedRolesReceiveSessions() throws Exception {
         insertMember(1, "demo-operator@example.com", "OPERATOR");
-        insertMember(3, "demo-member@example.com", "MEMBER");
+        insertMember(2, "demo-member@example.com", "MEMBER");
+        insertMember(3, "former-demo-member@example.com", "MEMBER");
 
         Client operator = csrfClient();
         String anonymousId = operator.session().getId();
         mvc.perform(post("/auth/demo-login").session(operator.session()).header("X-CSRF-TOKEN", operator.token())
                         .contentType("application/json").content(json.writeValueAsString(Map.of("account", "OPERATOR"))))
-                .andExpect(status().isNoContent()).andExpect(authenticated());
+                .andExpect(status().isNoContent())
+                .andExpect(authenticated().withUsername("demo-operator@example.com"));
         assertThat(operator.session().getId()).isNotEqualTo(anonymousId);
         mvc.perform(get("/operator/products").session(operator.session())).andExpect(status().isOk());
         mvc.perform(get("/admin/operator-applications").session(operator.session())).andExpect(status().isForbidden());
@@ -64,7 +66,8 @@ class DemoLoginIntegrationTest {
         Client member = csrfClient();
         mvc.perform(post("/auth/demo-login").session(member.session()).header("X-CSRF-TOKEN", member.token())
                         .contentType("application/json").content(json.writeValueAsString(Map.of("account", "MEMBER"))))
-                .andExpect(status().isNoContent()).andExpect(authenticated());
+                .andExpect(status().isNoContent())
+                .andExpect(authenticated().withUsername("demo-member@example.com"));
         mvc.perform(get("/me/points").session(member.session())).andExpect(status().isOk());
         mvc.perform(get("/operator/products").session(member.session())).andExpect(status().isForbidden());
 
@@ -79,7 +82,7 @@ class DemoLoginIntegrationTest {
                         .contentType("application/json").content("{\"account\":\"MEMBER\"}"))
                 .andExpect(status().isForbidden());
 
-        jdbc.update("UPDATE members SET role = 'ADMIN' WHERE id = 3");
+        jdbc.update("UPDATE members SET role = 'ADMIN' WHERE id = 2");
         Client wrongRole = csrfClient();
         mvc.perform(post("/auth/demo-login").session(wrongRole.session()).header("X-CSRF-TOKEN", wrongRole.token())
                         .contentType("application/json").content("{\"account\":\"MEMBER\"}"))
