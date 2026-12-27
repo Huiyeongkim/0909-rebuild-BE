@@ -25,7 +25,7 @@ public class DemoLoginService {
     public Authentication authenticate(DemoLoginRequest.Account account) {
         if (!enabled) throw new DemoLoginUnavailableException();
 
-        long id = account == DemoLoginRequest.Account.OPERATOR ? 1L : 3L;
+        long id = account == DemoLoginRequest.Account.OPERATOR ? 1L : 2L;
         MemberRole role = account == DemoLoginRequest.Account.OPERATOR ? MemberRole.OPERATOR : MemberRole.MEMBER;
         Member member = members.findById(id)
                 .filter(candidate -> candidate.getRole() == role)

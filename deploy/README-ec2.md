@@ -30,7 +30,7 @@ MySQL 데이터는 DB EC2의 `gonggu-database_mysql_data` 볼륨에 남는다. �
 3. GitHub 저장소의 Settings → Actions → Runners에서 Linux ARM64 자체 호스팅 러너를 전용 계정으로 등록하고 사용자 지정 라벨 `gonggu-production`을 추가한다. 서비스로 시작한 뒤 온라인 상태를 확인한다.
 4. GitHub의 `production` Environment에서 배포 브랜치를 `main`으로 제한한다. 새 DB 접속, 백업 설정과 도메인을 검증한 뒤 Actions 변수 `ENABLE_SPLIT_EC2_DEPLOY`를 `true`로 설정한다. 변수가 없거나 다른 값이면 앱 배포를 건너뛴다.
 
-공개 체험 로그인은 배포 Compose에서 기본 활성화된다. 배포 DB의 회원 ID 1이 `OPERATOR`, ID 3이 `MEMBER`인 전용 체험 계정이어야 한다. 계정이 없거나 역할이 다르면 체험 로그인은 `503`으로 실패한다. 공개 체험을 중단할 때는 앱 EC2의 `.env`에 `DEMO_LOGIN_ENABLED=false`를 설정하고 앱을 재시작한다. 체험 계정에는 실제 개인정보를 넣지 않는다.
+공개 체험 로그인은 배포 Compose에서 기본 활성화된다. 배포 DB의 회원 ID 1이 `OPERATOR`, ID 2가 `MEMBER`인 전용 체험 계정이어야 한다. 계정이 없거나 역할이 다르면 체험 로그인은 `503`으로 실패한다. 공개 체험을 중단할 때는 앱 EC2의 `.env`에 `DEMO_LOGIN_ENABLED=false`를 설정하고 앱을 재시작한다. 체험 계정에는 실제 개인정보를 넣지 않는다.
 
 러너 계정으로 `docker info`, `docker compose version`, `/opt/gonggu/deploy/.env` 읽기와 배포 디렉터리 쓰기 권한을 확인한다. Docker 소켓 접근 권한은 서버 관리자 권한에 준한다.
 
