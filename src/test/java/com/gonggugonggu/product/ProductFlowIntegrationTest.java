@@ -60,9 +60,11 @@ class ProductFlowIntegrationTest {
         MvcResult created = mvc.perform(post("/operator/products").session(owner.session())
                         .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of(
-                                "name", "  휴대용 컵  ", "description", "튼튼한 컵", "category", "생활"))))
+                                "name", "  휴대용 컵  ", "description", "튼튼한 컵", "category", "생활",
+                                "regularPrice", 15000))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.name").value("휴대용 컵"))
+                .andExpect(jsonPath("$.regularPrice").value(15000))
                 .andExpect(jsonPath("$.thumbnailUrl").doesNotExist())
                 .andReturn();
         long productId = json.readTree(created.getResponse().getContentAsString()).get("id").asLong();
@@ -84,6 +86,7 @@ class ProductFlowIntegrationTest {
         mvc.perform(get("/operator/products").session(owner.session()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(productId))
+                .andExpect(jsonPath("$[0].regularPrice").value(15000))
                 .andExpect(jsonPath("$[0].thumbnailUrl").value(imageUrl));
         mvc.perform(get(imageUrl).session(owner.session()))
                 .andExpect(status().isOk())
@@ -114,9 +117,10 @@ class ProductFlowIntegrationTest {
 
         mvc.perform(patch("/operator/products/{id}", productId).session(owner.session())
                         .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
-                        .content(json.writeValueAsString(Map.of("name", "새 컵"))))
+                        .content(json.writeValueAsString(Map.of("name", "새 컵", "regularPrice", 16000))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.name").value("새 컵"));
+                .andExpect(jsonPath("$.name").value("새 컵"))
+                .andExpect(jsonPath("$.regularPrice").value(16000));
 
         Client other = operator("other-" + UUID.randomUUID() + "@example.com");
         mvc.perform(get("/operator/products/{id}", productId).session(other.session()))
@@ -154,6 +158,16 @@ class ProductFlowIntegrationTest {
         mvc.perform(post("/operator/products").session(operator.session())
                         .header("X-CSRF-TOKEN", operator.token()).contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of(
+                                "name", "컵", "description", "설명", "category", "생활"))))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/operator/products").session(operator.session())
+                        .header("X-CSRF-TOKEN", operator.token()).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of(
+                                "name", "컵", "description", "설명", "category", "생활", "regularPrice", 0))))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/operator/products").session(operator.session())
+                        .header("X-CSRF-TOKEN", operator.token()).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of(
                                 "name", " ", "description", "설명", "category", "생활"))))
                 .andExpect(status().isBadRequest());
         mvc.perform(post("/operator/products").session(operator.session())
@@ -161,6 +175,46 @@ class ProductFlowIntegrationTest {
                         .content(json.writeValueAsString(Map.of(
                                 "name", "컵", "description", "설명", "category", "생활"))))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void legacyPublishedProductAcceptsRegularPriceOnlyOnce() throws Exception {
+        Client owner = operator("legacy-price-" + UUID.randomUUID() + "@example.com");
+        MvcResult created = mvc.perform(post("/operator/products").session(owner.session())
+                        .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of(
+                                "name", "기존 상품", "description", "설명", "category", "생활",
+                                "regularPrice", 15000))))
+                .andExpect(status().isCreated()).andReturn();
+        long productId = json.readTree(created.getResponse().getContentAsString()).get("id").asLong();
+        jdbc.update("UPDATE products SET regular_price = NULL WHERE id = ?", productId);
+        jdbc.update("INSERT INTO group_buys (product_id, title, unit_price, target_quantity, "
+                        + "max_quantity, paid_quantity, starts_at, ends_at, status, created_at, updated_at) "
+                        + "VALUES (?, '이전 공동구매', 10000, 1, 2, 0, "
+                        + "DATE_SUB(NOW(6), INTERVAL 2 DAY), DATE_SUB(NOW(6), INTERVAL 1 DAY), "
+                        + "'SUCCEEDED', NOW(6), NOW(6))", productId);
+
+        mvc.perform(get("/operator/products/{id}", productId).session(owner.session()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.regularPrice").value((Object) null));
+        mvc.perform(patch("/operator/products/{id}", productId).session(owner.session())
+                        .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"regularPrice\":18000,\"name\":\"변경 시도\"}"))
+                .andExpect(status().isConflict());
+        mvc.perform(patch("/operator/products/{id}", productId).session(owner.session())
+                        .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"regularPrice\":18000}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.regularPrice").value(18000));
+        mvc.perform(patch("/operator/products/{id}", productId).session(owner.session())
+                        .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"regularPrice\":19000}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PRODUCT_PUBLISHED"));
+        mvc.perform(patch("/operator/products/{id}", productId).session(owner.session())
+                        .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"변경 시도\"}"))
+                .andExpect(status().isConflict());
     }
 
     private Client operator(String email) throws Exception {

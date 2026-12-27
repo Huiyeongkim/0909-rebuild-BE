@@ -627,7 +627,7 @@ class OrderCheckoutIntegrationTest {
     private long openGroupBuy(Client operator, int unitPrice) throws Exception {
         long productId = id(mvc.perform(post("/operator/products").session(operator.session())
                         .header("X-CSRF-TOKEN", operator.token()).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"컵\",\"description\":\"컵 설명\",\"category\":\"생활\"}"))
+                        .content("{\"name\":\"컵\",\"description\":\"컵 설명\",\"category\":\"생활\",\"regularPrice\":15000}"))
                 .andExpect(status().isCreated()).andReturn());
         byte[] png = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 1};
         mvc.perform(multipart("/operator/products/{id}/images", productId)

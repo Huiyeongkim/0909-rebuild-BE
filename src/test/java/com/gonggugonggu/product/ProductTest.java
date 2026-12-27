@@ -13,19 +13,26 @@ class ProductTest {
     @Test
     void validatesOwnerAndPartialUpdates() {
         Member member = Member.register("owner@example.com", "hash");
-        assertThatThrownBy(() -> Product.create(member, "상품", "설명", "생활"))
+        assertThatThrownBy(() -> Product.create(member, "상품", "설명", "생활", 15000))
                 .isInstanceOf(IllegalStateException.class);
 
         member.approveOperator();
-        Product product = Product.create(member, " 상품 ", " 설명 ", " 생활 ");
+        Product product = Product.create(member, " 상품 ", " 설명 ", " 생활 ", 15000);
         assertThat(product.getName()).isEqualTo("상품");
+        assertThat(product.getRegularPrice()).isEqualTo(15000);
 
-        product.update("새 상품", null, null);
+        product.update("새 상품", null, null, null);
         assertThat(product.getName()).isEqualTo("새 상품");
         assertThat(product.getDescription()).isEqualTo("설명");
-        assertThatThrownBy(() -> product.update(null, null, null))
+        product.update(null, null, null, 16000L);
+        assertThat(product.getRegularPrice()).isEqualTo(16000);
+        assertThatThrownBy(() -> product.update(null, null, null, 0L))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> product.update(" ", null, null))
+        assertThatThrownBy(() -> product.update(null, null, null, null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> product.update(" ", null, null, null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> Product.create(member, "상품", "설명", "생활", 0))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -33,7 +40,7 @@ class ProductTest {
     void acceptsOnlySupportedImageSignaturesAndSize() {
         Member member = Member.register("owner@example.com", "hash");
         member.approveOperator();
-        Product product = Product.create(member, "상품", "설명", "생활");
+        Product product = Product.create(member, "상품", "설명", "생활", 15000);
         byte[] png = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 1};
         ProductImage image = ProductImage.upload(product, ProductImageKind.THUMBNAIL, png);
 
