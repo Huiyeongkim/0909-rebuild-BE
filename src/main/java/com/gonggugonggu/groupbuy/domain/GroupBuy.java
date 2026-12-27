@@ -18,6 +18,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 
 @Entity
 @Table(name = "group_buys")
@@ -84,6 +85,11 @@ public class GroupBuy extends BaseEntity {
                 && startsAt == null && endsAt == null) {
             throw new IllegalArgumentException("수정할 항목이 없습니다.");
         }
+        if (status == GroupBuyStatus.SCHEDULED
+                && (!onHour(startsAt == null ? this.startsAt : startsAt)
+                || !onHour(endsAt == null ? this.endsAt : endsAt))) {
+            throw new IllegalArgumentException("예약 공동구매의 시작과 마감은 매시 정각이어야 합니다.");
+        }
         changeDetails(title == null ? this.title : title, unitPrice == null ? this.unitPrice : unitPrice,
                 targetQuantity == null ? this.targetQuantity : targetQuantity,
                 maxQuantity == null ? this.maxQuantity : maxQuantity,
@@ -91,7 +97,8 @@ public class GroupBuy extends BaseEntity {
     }
 
     public void schedule(Instant now, boolean hasThumbnail) {
-        if (status != GroupBuyStatus.DRAFT || !hasThumbnail || !now.isBefore(endsAt)) {
+        if (status != GroupBuyStatus.DRAFT || !hasThumbnail || !now.isBefore(startsAt)
+                || !onHour(startsAt) || !onHour(endsAt)) {
             throw new IllegalStateException("공동구매 예약 조건을 확인해 주세요.");
         }
         status = GroupBuyStatus.SCHEDULED;
@@ -176,5 +183,9 @@ public class GroupBuy extends BaseEntity {
         this.maxQuantity = maxQuantity;
         this.startsAt = startsAt;
         this.endsAt = endsAt;
+    }
+
+    private boolean onHour(Instant time) {
+        return time.equals(time.truncatedTo(ChronoUnit.HOURS));
     }
 }

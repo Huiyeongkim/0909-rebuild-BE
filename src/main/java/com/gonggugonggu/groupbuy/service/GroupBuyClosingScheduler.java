@@ -29,8 +29,7 @@ public class GroupBuyClosingScheduler {
         this.cancellation = cancellation;
     }
 
-    @Scheduled(initialDelayString = "${app.group-buys.close-initial-delay-ms:30000}",
-            fixedDelayString = "${app.group-buys.close-scan-ms:30000}")
+    @Scheduled(cron = "0 0 * * * *", zone = "Asia/Seoul")
     public void closeDueGroupBuys() {
         Instant now = Instant.now();
         for (Long id : groupBuys.findDueIds(GroupBuyStatus.OPEN, now, PageRequest.of(0, 100))) {
@@ -40,6 +39,12 @@ public class GroupBuyClosingScheduler {
                 log.warn("공동구매 {} 마감 실패: {}", id, exception.getClass().getSimpleName());
             }
         }
+    }
+
+    @Scheduled(initialDelayString = "${app.group-buys.close-initial-delay-ms:30000}",
+            fixedDelayString = "${app.group-buys.close-scan-ms:30000}")
+    public void processClosingGroupBuys() {
+        Instant now = Instant.now();
         for (Long id : groupBuys.findIdsByStatus(GroupBuyStatus.CLOSING, PageRequest.of(0, 100))) {
             try {
                 closing.process(id, now);

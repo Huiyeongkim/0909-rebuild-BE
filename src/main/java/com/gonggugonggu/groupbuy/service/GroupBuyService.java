@@ -63,8 +63,13 @@ public class GroupBuyService {
     public GroupBuyResponse update(String email, Long id, GroupBuyUpdateRequest request) {
         GroupBuy groupBuy = groupBuys.findOwnedWithLock(id, email)
                 .orElseThrow(GroupBuyNotFoundException::new);
-        if (groupBuy.getStatus() == GroupBuyStatus.SCHEDULED && !Instant.now().isBefore(groupBuy.getStartsAt())) {
+        Instant now = Instant.now();
+        if (groupBuy.getStatus() == GroupBuyStatus.SCHEDULED && !now.isBefore(groupBuy.getStartsAt())) {
             throw new IllegalStateException("모집 시작 시각이 지난 예약은 수정할 수 없습니다.");
+        }
+        if (groupBuy.getStatus() == GroupBuyStatus.SCHEDULED && request.startsAt() != null
+                && !now.isBefore(request.startsAt())) {
+            throw new IllegalArgumentException("예약 시작 시각은 미래여야 합니다.");
         }
         groupBuy.update(request.title(), request.unitPrice(), request.targetQuantity(),
                 request.maxQuantity(), request.startsAt(), request.endsAt());

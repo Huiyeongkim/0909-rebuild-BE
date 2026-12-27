@@ -21,8 +21,7 @@ public class GroupBuyOpeningScheduler {
         this.service = service;
     }
 
-    @Scheduled(initialDelayString = "${app.group-buys.open-initial-delay-ms:30000}",
-            fixedDelayString = "${app.group-buys.open-scan-ms:30000}")
+    @Scheduled(cron = "0 0 * * * *", zone = "Asia/Seoul")
     public void openDueGroupBuys() {
         Instant now = Instant.now();
         for (Long id : groupBuys.findDueStartIds(GroupBuyStatus.SCHEDULED, now, PageRequest.of(0, 100))) {

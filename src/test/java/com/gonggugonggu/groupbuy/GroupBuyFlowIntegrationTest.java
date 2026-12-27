@@ -22,10 +22,13 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.HashMap;
 import java.util.UUID;
 
+import static java.time.temporal.ChronoUnit.HOURS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -62,8 +65,8 @@ class GroupBuyFlowIntegrationTest {
         Client owner = operator();
         long productId = createProduct(owner);
         Map<String, Object> dates = new HashMap<>(request(productId, "예약 독서등"));
-        dates.put("startsAt", Instant.now().plusSeconds(3600).toString());
-        dates.put("endsAt", Instant.now().plusSeconds(7200).toString());
+        dates.put("startsAt", Instant.now().truncatedTo(HOURS).plus(2, HOURS).toString());
+        dates.put("endsAt", Instant.now().truncatedTo(HOURS).plus(3, HOURS).toString());
         long groupBuyId = id(mvc.perform(post("/operator/group-buys").session(owner.session())
                 .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(dates))).andExpect(status().isCreated()).andReturn());
@@ -92,11 +95,14 @@ class GroupBuyFlowIntegrationTest {
         mvc.perform(patch("/operator/group-buys/{id}", groupBuyId).session(owner.session())
                 .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(Map.of(
-                        "startsAt", Instant.now().minusSeconds(60).toString()))))
-                .andExpect(status().isOk());
+                        "startsAt", Instant.now().truncatedTo(HOURS).minus(1, HOURS).toString()))))
+                .andExpect(status().isBadRequest());
         mvc.perform(post("/operator/group-buys/{id}/open", groupBuyId).session(owner.session())
                 .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isConflict());
 
+        jdbc.update("UPDATE group_buys SET starts_at = ? WHERE id = ?",
+                LocalDateTime.ofInstant(Instant.now().truncatedTo(HOURS).minus(1, HOURS), ZoneOffset.UTC),
+                groupBuyId);
         openingScheduler.openDueGroupBuys();
         mvc.perform(get("/operator/group-buys/{id}", groupBuyId).session(owner.session()))
                 .andExpect(jsonPath("$.status").value("OPEN"));
@@ -108,7 +114,7 @@ class GroupBuyFlowIntegrationTest {
                 .andExpect(status().isConflict());
         mvc.perform(delete("/operator/group-buys/{id}", groupBuyId).session(owner.session())
                 .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isConflict());
-        closingService.process(groupBuyId, Instant.now().plusSeconds(8000));
+        closingService.process(groupBuyId, Instant.now().plus(4, HOURS));
         mvc.perform(delete("/operator/products/{id}", productId).session(owner.session())
                 .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isNoContent());
         mvc.perform(get("/operator/products").session(owner.session()))
@@ -159,14 +165,33 @@ class GroupBuyFlowIntegrationTest {
                 .param("kind", "THUMBNAIL").session(owner.session())
                 .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isCreated());
         Map<String, Object> dates = new HashMap<>(request(productId, "예약 종료"));
-        dates.put("startsAt", Instant.now().plusSeconds(3600).toString());
-        dates.put("endsAt", Instant.now().plusSeconds(7200).toString());
+        dates.put("startsAt", Instant.now().truncatedTo(HOURS).plus(2, HOURS).plusSeconds(60).toString());
+        dates.put("endsAt", Instant.now().truncatedTo(HOURS).plus(3, HOURS).toString());
         long groupBuyId = id(mvc.perform(post("/operator/group-buys").session(owner.session())
                 .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
                 .content(json.writeValueAsString(dates))).andExpect(status().isCreated()).andReturn());
         mvc.perform(post("/operator/group-buys/{id}/schedule", groupBuyId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isConflict());
+        mvc.perform(patch("/operator/group-buys/{id}", groupBuyId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("startsAt",
+                        Instant.now().truncatedTo(HOURS).minus(1, HOURS).toString()))))
+                .andExpect(status().isOk());
+        mvc.perform(post("/operator/group-buys/{id}/schedule", groupBuyId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isConflict());
+        mvc.perform(patch("/operator/group-buys/{id}", groupBuyId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("startsAt",
+                        Instant.now().truncatedTo(HOURS).plus(2, HOURS).toString()))))
+                .andExpect(status().isOk());
+        mvc.perform(post("/operator/group-buys/{id}/schedule", groupBuyId).session(owner.session())
                 .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isOk());
-        groupBuyService.openScheduled(groupBuyId, Instant.now().plusSeconds(8000));
+        mvc.perform(patch("/operator/group-buys/{id}", groupBuyId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("endsAt",
+                        Instant.now().truncatedTo(HOURS).plus(3, HOURS).plusSeconds(60).toString()))))
+                .andExpect(status().isBadRequest());
+        groupBuyService.openScheduled(groupBuyId, Instant.now().plus(4, HOURS));
         mvc.perform(get("/operator/group-buys/{id}", groupBuyId).session(owner.session()))
                 .andExpect(jsonPath("$.status").value("DRAFT"));
         mvc.perform(get("/group-buys/{id}", groupBuyId)).andExpect(status().isNotFound());

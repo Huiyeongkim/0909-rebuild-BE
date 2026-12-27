@@ -90,7 +90,7 @@
 | `GET /operator/group-buys/{groupBuyId}` | 내 공동구매 상세 | 등록 운영자만 조회 |
 | `PATCH /operator/group-buys/{groupBuyId}` | 내 초안·예약 수정 | 등록 운영자만 가능; `DRAFT` 또는 시작 전 `SCHEDULED`에서 수정 |
 | `POST /operator/group-buys/{groupBuyId}/open` | 내 공동구매 모집 시작 | 등록 운영자만 가능; `DRAFT`에서만 허용 |
-| `POST /operator/group-buys/{groupBuyId}/schedule` | 모집 시작 예약 | 등록 운영자만 가능; 대표 이미지와 남은 모집 기간 필요; `DRAFT → SCHEDULED` |
+| `POST /operator/group-buys/{groupBuyId}/schedule` | 모집 시작 예약 | 등록 운영자만 가능; 대표 이미지와 미래의 정각 시작·마감 시각 필요; `DRAFT → SCHEDULED` |
 | `DELETE /operator/group-buys/{groupBuyId}` | 초안·예약 삭제 | 등록 운영자만 가능; `DRAFT` 또는 `SCHEDULED`만 삭제 |
 | `GET /operator/group-buys/{groupBuyId}/orders` | 내 공동구매 주문 목록·검색 | 등록 운영자만 가능; 선택 필터 `orderId`, `status`; 페이지 조회; 처리 실패 건 식별 |
 | `GET /operator/notifications` | 내 운영 알림 목록 조회 | 결제 완료와 목표 수량 도달 알림 반환; 최신순·페이지 조회; 응답에 읽지 않은 알림 수 포함 |
@@ -102,7 +102,7 @@
 
 이미지 추가는 `multipart/form-data`의 `file`과 `kind=THUMBNAIL|DETAIL`을 받는다. 파일당 최대 5MB이며 파일 내용의 형식 표식으로 JPEG·PNG·WebP만 허용한다. 대표 이미지는 상품당 하나이고 중복 추가는 `409`다. 성공 시 `201`과 이미지 `id`, `productId`, `kind`, `mimeType`, `sizeBytes`, `url`을 반환한다. 상품 응답의 `thumbnailUrl`과 `detailImageUrls`는 운영자 전용 이미지 조회 경로이며, 이미지 조회·삭제는 해당 상품 소유자만 가능하다. 파일 크기 초과는 `413`, 잘못된 형식은 `400`, 없는 이미지는 `404`다. 공개 공동구매 응답의 이미지 경로는 `/group-buys/{groupBuyId}/images/{imageId}`이며 로그인 없이 조회할 수 있다. 한 번 공개된 공동구매에 연결된 상품은 정보·이미지를 변경할 수 없다. 예약 공동구매가 연결된 상품의 대표 이미지는 예약 중 삭제할 수 없다. 상품 삭제는 `204`, 다른 운영자 또는 이미 보관된 상품은 `404`, 연결된 미종료 공동구매가 있으면 `409 PRODUCT_CHANGE_CONFLICT`다. 종료 이력이 있는 상품은 `archived_at`을 기록해 운영자 상품 목록과 신규 공동구매에서 제외하지만 공개 이력은 유지한다.
 
-`POST /operator/group-buys`는 `productId`, `title`, `unitPrice`, `targetQuantity`, `maxQuantity`, `startsAt`, `endsAt`을 받고 `DRAFT`를 반환한다. 제목은 120자 이하, 가격은 양수, 수량은 `1 <= targetQuantity <= maxQuantity`, 기간은 `startsAt < endsAt`이다. `PATCH`는 초안과 시작 전 예약의 제공 필드만 수정하며 상품 변경은 허용하지 않는다. `POST .../schedule`은 대표 이미지가 있고 종료 시각이 지나지 않은 초안을 `SCHEDULED`로 바꾼다. 시작 시각 이후 주기 작업이 `OPEN`으로 전환하며, 종료 시각을 지나도록 시작하지 못한 예약은 `DRAFT`로 되돌린다. 기존 `POST .../open`은 모집 기간 내 즉시 공개 API로 유지한다. 공개 후 수정·중복 공개와 초안·예약 외 공동구매 삭제는 `409`다. 고객 목록·상세는 `DRAFT`와 `SCHEDULED`를 제외한다. `q` 제목 키워드와 `status`, `page`(0부터), `size`(1~50, 기본 20)를 지원하며 비공개 상태 검색은 `400`이다.
+`POST /operator/group-buys`는 `productId`, `title`, `unitPrice`, `targetQuantity`, `maxQuantity`, `startsAt`, `endsAt`을 받고 `DRAFT`를 반환한다. 제목은 120자 이하, 가격은 양수, 수량은 `1 <= targetQuantity <= maxQuantity`, 기간은 `startsAt < endsAt`이다. 운영 화면은 한국 시간 기준 매시 정각만 입력한다. `PATCH`는 초안과 시작 전 예약의 제공 필드만 수정하며 상품 변경은 허용하지 않는다. `POST .../schedule`은 대표 이미지가 있고 시작 시각이 미래이며 시작·마감 시각이 매시 정각인 초안만 `SCHEDULED`로 바꾼다. 정각이 아니거나 시작 시각이 지난 예약 요청은 `409 GROUP_BUY_CONFLICT`, 예약된 공구를 정각이 아닌 시각 또는 지난 시작 시각으로 수정하면 `400`이다. 매시 정각 자동 시작 작업이 `OPEN`으로 전환하며, 종료 시각을 지나도록 시작하지 못한 예약은 `DRAFT`로 되돌린다. `OPEN`의 자동 마감도 매시 정각 실행한다. 기존 `POST .../open`은 모집 기간 내 즉시 공개 API로 유지한다. 공개 후 수정·중복 공개와 초안·예약 외 공동구매 삭제는 `409`다. 고객 목록·상세는 `DRAFT`와 `SCHEDULED`를 제외한다. `q` 제목 키워드와 `status`, `page`(0부터), `size`(1~50, 기본 20)를 지원하며 비공개 상태 검색은 `400`이다.
 
 모집 종료 후 주기 작업이 `OPEN → CLOSING`으로 바꾸어 신규 주문을 막고 기존 결제 시도는 `주문 생성 시각 + 10분`까지 정리한다. 결제 대기 주문이 모두 승인 또는 만료되면 당시 결제 완료 수량을 `finalPaidQuantity`에 보존하고 `SUCCEEDED` 또는 `FAILED`로 한 번만 판정한다. 실패한 공동구매의 결제 완료 주문은 기존 취소 재시도 흐름에 접수한다. 가상 배송은 성공 시 `REQUESTED`로 시작해 30초 뒤 `IN_TRANSIT`, 다시 30초 뒤 `DELIVERED`가 된다. 배송 완료 시 구매 포인트를 한 번만 적립한다. 운영자 수동 마감 API는 운영 정책이 정해질 때 추가한다.
 
