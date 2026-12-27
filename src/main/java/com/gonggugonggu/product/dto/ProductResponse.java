@@ -7,7 +7,7 @@ import com.gonggugonggu.product.repository.ProductImageReference;
 import java.time.Instant;
 import java.util.List;
 
-public record ProductResponse(Long id, String name, String description, String category,
+public record ProductResponse(Long id, String name, String description, String category, Long regularPrice,
                               String thumbnailUrl, List<String> detailImageUrls,
                               Instant createdAt, Instant updatedAt) {
     public static ProductResponse from(Product product, List<ProductImageReference> images) {
@@ -21,7 +21,7 @@ public record ProductResponse(Long id, String name, String description, String c
                 .map(image -> imageUrl(product.getId(), image.id()))
                 .toList();
         return new ProductResponse(product.getId(), product.getName(), product.getDescription(),
-                product.getCategory(), thumbnailUrl, detailImageUrls,
+                product.getCategory(), product.getRegularPrice(), thumbnailUrl, detailImageUrls,
                 product.getCreatedAt(), product.getUpdatedAt());
     }
 

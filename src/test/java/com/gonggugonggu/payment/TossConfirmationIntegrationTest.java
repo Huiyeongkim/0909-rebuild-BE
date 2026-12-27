@@ -560,7 +560,7 @@ class TossConfirmationIntegrationTest {
                 "operator-" + UUID.randomUUID() + "@example.com", "test-hash"));
         operator.approveOperator();
         members.saveAndFlush(operator);
-        Product product = products.saveAndFlush(Product.create(operator, "컵", "설명", "생활"));
+        Product product = products.saveAndFlush(Product.create(operator, "컵", "설명", "생활", 15000));
         GroupBuy groupBuy = GroupBuy.draft(product, "컵 공동구매", unitPrice, targetQuantity, 2,
                 Instant.now().minusSeconds(60), Instant.now().plusSeconds(3600));
         groupBuy.open(Instant.now(), true);

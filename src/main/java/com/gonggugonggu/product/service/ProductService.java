@@ -46,7 +46,7 @@ public class ProductService {
     public ProductResponse create(String email, ProductRequest request) {
         Member owner = members.findByEmail(email).orElseThrow(ProductNotFoundException::new);
         Product product = products.saveAndFlush(Product.create(
-                owner, request.name(), request.description(), request.category()));
+                owner, request.name(), request.description(), request.category(), request.regularPrice()));
         return ProductResponse.from(product, List.of());
     }
 
@@ -72,8 +72,12 @@ public class ProductService {
     @Transactional
     public ProductResponse update(String email, Long productId, ProductUpdateRequest request) {
         Product product = ownedWithLock(email, productId);
-        ensureMutable(product);
-        product.update(request.name(), request.description(), request.category());
+        boolean published = hasPublishedGroupBuy(product);
+        if (published && (product.getRegularPrice() != null || request.name() != null
+                || request.description() != null || request.category() != null || request.regularPrice() == null)) {
+            throw new IllegalStateException("공개된 공동구매의 상품은 수정할 수 없습니다.");
+        }
+        product.update(request.name(), request.description(), request.category(), request.regularPrice());
         products.flush();
         return response(product);
     }
@@ -145,10 +149,14 @@ public class ProductService {
     }
 
     private void ensureMutable(Product product) {
-        if (groupBuys.existsByProductIdAndStatusIn(product.getId(), List.of(
-                GroupBuyStatus.OPEN, GroupBuyStatus.CLOSING,
-                GroupBuyStatus.SUCCEEDED, GroupBuyStatus.FAILED))) {
+        if (hasPublishedGroupBuy(product)) {
             throw new IllegalStateException("공개된 공동구매의 상품은 수정할 수 없습니다.");
         }
+    }
+
+    private boolean hasPublishedGroupBuy(Product product) {
+        return groupBuys.existsByProductIdAndStatusIn(product.getId(), List.of(
+                GroupBuyStatus.OPEN, GroupBuyStatus.CLOSING,
+                GroupBuyStatus.SUCCEEDED, GroupBuyStatus.FAILED));
     }
 }

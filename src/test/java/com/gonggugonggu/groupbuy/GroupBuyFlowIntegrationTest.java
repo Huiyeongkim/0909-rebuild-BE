@@ -302,7 +302,7 @@ class GroupBuyFlowIntegrationTest {
     private long createProduct(Client owner) throws Exception {
         MvcResult created = mvc.perform(post("/operator/products").session(owner.session())
                         .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"name\":\"휴대용 컵\",\"description\":\"튼튼한 컵\",\"category\":\"생활\"}"))
+                        .content("{\"name\":\"휴대용 컵\",\"description\":\"튼튼한 컵\",\"category\":\"생활\",\"regularPrice\":15000}"))
                 .andExpect(status().isCreated()).andReturn();
         return id(created);
     }

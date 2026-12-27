@@ -40,28 +40,44 @@ public class Product extends BaseEntity {
     @Column(nullable = false, length = 60)
     private String category;
 
+    @Column(name = "regular_price")
+    private Long regularPrice;
+
     @Column(name = "archived_at")
     private Instant archivedAt;
 
-    private Product(Member owner, String name, String description, String category) {
+    private Product(Member owner, String name, String description, String category, long regularPrice) {
         if (owner.getRole() != MemberRole.OPERATOR) {
             throw new IllegalStateException("승인된 운영자만 상품을 등록할 수 있습니다.");
         }
         this.owner = owner;
         changeDetails(name, description, category);
+        this.regularPrice = positivePrice(regularPrice);
     }
 
-    public static Product create(Member owner, String name, String description, String category) {
-        return new Product(owner, name, description, category);
+    public static Product create(Member owner, String name, String description, String category, long regularPrice) {
+        return new Product(owner, name, description, category, regularPrice);
     }
 
-    public void update(String name, String description, String category) {
-        if (name == null && description == null && category == null) {
+    public void update(String name, String description, String category, Long regularPrice) {
+        if (name == null && description == null && category == null && regularPrice == null) {
             throw new IllegalArgumentException("수정할 항목이 없습니다.");
         }
-        changeDetails(name == null ? this.name : name,
-                description == null ? this.description : description,
-                category == null ? this.category : category);
+        if (name != null || description != null || category != null) {
+            changeDetails(name == null ? this.name : name,
+                    description == null ? this.description : description,
+                    category == null ? this.category : category);
+        }
+        if (regularPrice != null) {
+            this.regularPrice = positivePrice(regularPrice);
+        }
+    }
+
+    private static long positivePrice(long value) {
+        if (value < 1) {
+            throw new IllegalArgumentException("상품 정가는 양수여야 합니다.");
+        }
+        return value;
     }
 
     public void archive(Instant now) {

@@ -77,10 +77,10 @@
 
 | 메서드·경로 | 목적 | 주요 규칙 |
 | --- | --- | --- |
-| `POST /operator/products` | 내 상품 등록 | 승인된 운영자만 가능; 이름·설명·카테고리 입력 |
+| `POST /operator/products` | 내 상품 등록 | 승인된 운영자만 가능; 이름·설명·카테고리·정가 입력 |
 | `GET /operator/products` | 내 상품 목록 조회 | 등록 운영자 본인 상품만 반환 |
 | `GET /operator/products/{productId}` | 내 상품 상세 조회 | 등록 운영자만 조회 |
-| `PATCH /operator/products/{productId}` | 내 상품 수정 | 등록 운영자만 수정; 한 번이라도 공개된 공동구매에 연결되면 수정 불가 |
+| `PATCH /operator/products/{productId}` | 내 상품 수정 | 등록 운영자만 수정; 공개 이력이 있으면 수정 불가, 단 정가가 없는 기존 상품의 정가 1회 등록은 허용 |
 | `DELETE /operator/products/{productId}` | 내 상품 삭제·보관 | 연결 공구가 없으면 삭제; 종료 이력만 있으면 보관; 초안·예약·진행 중 공구가 있으면 `409` |
 | `POST /operator/products/{productId}/images` | 상품 이미지 추가 | 등록 운영자만 가능; 대표 이미지와 상세 이미지 구분; 바이너리는 DB에 저장하고 응답은 이미지 ID 반환 |
 | `GET /operator/products/{productId}/images/{imageId}` | 내 상품 이미지 조회 | 등록 운영자만 가능; 바이너리와 실제 MIME 유형 반환 |
@@ -98,9 +98,9 @@
 
 운영 알림 목록은 `notifications` 페이지 응답과 `unreadCount`를 함께 반환한다. 결제 완료 시 해당 공동구매 운영자에게 주문당 `ORDER_PAID`를 한 번 기록한다. 모집 중 결제 완료 수량이 목표에 처음 도달하면 공동구매당 `TARGET_REACHED`를 한 번 기록한다. 알림에는 구매자 연락처·주소를 담지 않으며, 타 운영자의 알림은 조회하거나 읽음 처리할 수 없다.
 
-첫 상품 API는 운영자 본인 상품만 다룬다. `POST /operator/products`는 `name`, `description`, `category` JSON을 받아 `201`을 반환한다. 이름은 120자, 설명은 2,000자, 카테고리는 60자 이하의 공백 아닌 문자열이다. `GET /operator/products`는 본인 상품 배열을 최신순으로 반환하고, `GET /operator/products/{productId}`는 상세를 반환한다. `PATCH`는 제공한 필드만 수정하며 수정할 항목이 없거나 잘못된 값은 `400`이다. 다른 운영자의 상품과 없는 상품은 `404`다.
+상품 API는 운영자 본인 상품만 다룬다. `POST /operator/products`는 `name`, `description`, `category`, `regularPrice` JSON을 받아 `201`을 반환한다. 이름은 120자, 설명은 2,000자, 카테고리는 60자 이하의 공백 아닌 문자열이고 정가는 양의 정수 원화 금액이다. 상품 목록·상세 응답에도 `regularPrice`를 반환한다. 마이그레이션 전 상품은 정가를 추정하지 않아 `null`로 반환한다. `GET /operator/products`는 본인 상품 배열을 최신순으로 반환하고, `GET /operator/products/{productId}`는 상세를 반환한다. `PATCH`는 제공한 필드만 수정하며 수정할 항목이 없거나 잘못된 값은 `400`이다. 공개 이력이 있는 상품은 정보 수정을 거절하지만, 정가가 `null`인 기존 상품은 `regularPrice`만 보낸 요청으로 한 번 등록할 수 있다. 그 뒤에는 공개 상품 수정 제한을 다시 적용한다. 다른 운영자의 상품과 없는 상품은 `404`다.
 
-이미지 추가는 `multipart/form-data`의 `file`과 `kind=THUMBNAIL|DETAIL`을 받는다. 파일당 최대 5MB이며 파일 내용의 형식 표식으로 JPEG·PNG·WebP만 허용한다. 대표 이미지는 상품당 하나이고 중복 추가는 `409`다. 성공 시 `201`과 이미지 `id`, `productId`, `kind`, `mimeType`, `sizeBytes`, `url`을 반환한다. 상품 응답의 `thumbnailUrl`과 `detailImageUrls`는 운영자 전용 이미지 조회 경로이며, 이미지 조회·삭제는 해당 상품 소유자만 가능하다. 파일 크기 초과는 `413`, 잘못된 형식은 `400`, 없는 이미지는 `404`다. 공개 공동구매 응답의 이미지 경로는 `/group-buys/{groupBuyId}/images/{imageId}`이며 로그인 없이 조회할 수 있다. 한 번 공개된 공동구매에 연결된 상품은 정보·이미지를 변경할 수 없다. 예약 공동구매가 연결된 상품의 대표 이미지는 예약 중 삭제할 수 없다. 상품 삭제는 `204`, 다른 운영자 또는 이미 보관된 상품은 `404`, 연결된 미종료 공동구매가 있으면 `409 PRODUCT_CHANGE_CONFLICT`다. 종료 이력이 있는 상품은 `archived_at`을 기록해 운영자 상품 목록과 신규 공동구매에서 제외하지만 공개 이력은 유지한다.
+이미지 추가는 `multipart/form-data`의 `file`과 `kind=THUMBNAIL|DETAIL`을 받는다. 파일당 최대 5MB이며 파일 내용의 형식 표식으로 JPEG·PNG·WebP만 허용한다. 대표 이미지는 상품당 하나이고 중복 추가는 `409`다. 성공 시 `201`과 이미지 `id`, `productId`, `kind`, `mimeType`, `sizeBytes`, `url`을 반환한다. 상품 응답의 `thumbnailUrl`과 `detailImageUrls`는 운영자 전용 이미지 조회 경로이며, 이미지 조회·삭제는 해당 상품 소유자만 가능하다. 파일 크기 초과는 `413`, 잘못된 형식은 `400`, 없는 이미지는 `404`다. 공개 공동구매 응답의 이미지 경로는 `/group-buys/{groupBuyId}/images/{imageId}`이며 로그인 없이 조회할 수 있다. 한 번 공개된 공동구매에 연결된 상품은 정보·이미지를 변경할 수 없다. 기존 상품의 미등록 정가 1회 보완만 예외다. 예약 공동구매가 연결된 상품의 대표 이미지는 예약 중 삭제할 수 없다. 상품 삭제는 `204`, 다른 운영자 또는 이미 보관된 상품은 `404`, 연결된 미종료 공동구매가 있으면 `409 PRODUCT_CHANGE_CONFLICT`다. 종료 이력이 있는 상품은 `archived_at`을 기록해 운영자 상품 목록과 신규 공동구매에서 제외하지만 공개 이력은 유지한다.
 
 `POST /operator/group-buys`는 `productId`, `title`, `unitPrice`, `targetQuantity`, `maxQuantity`, `startsAt`, `endsAt`을 받고 `DRAFT`를 반환한다. 제목은 120자 이하, 가격은 양수, 수량은 `1 <= targetQuantity <= maxQuantity`, 기간은 `startsAt < endsAt`이다. 운영 화면은 한국 시간 기준 매시 정각만 입력한다. `PATCH`는 초안과 시작 전 예약의 제공 필드만 수정하며 상품 변경은 허용하지 않는다. `POST .../schedule`은 대표 이미지가 있고 시작 시각이 미래이며 시작·마감 시각이 매시 정각인 초안만 `SCHEDULED`로 바꾼다. 정각이 아니거나 시작 시각이 지난 예약 요청은 `409 GROUP_BUY_CONFLICT`, 예약된 공구를 정각이 아닌 시각 또는 지난 시작 시각으로 수정하면 `400`이다. 매시 정각 자동 시작 작업이 `OPEN`으로 전환하며, 종료 시각을 지나도록 시작하지 못한 예약은 `DRAFT`로 되돌린다. `OPEN`의 자동 마감도 매시 정각 실행한다. 기존 `POST .../open`은 모집 기간 내 즉시 공개 API로 유지한다. 공개 후 수정·중복 공개와 초안·예약 외 공동구매 삭제는 `409`다. 고객 목록·상세는 `DRAFT`와 `SCHEDULED`를 제외한다. `q` 제목 키워드와 `status`, `page`(0부터), `size`(1~50, 기본 20)를 지원하며 비공개 상태 검색은 `400`이다.
 
