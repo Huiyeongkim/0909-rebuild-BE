@@ -2,6 +2,9 @@ package com.gonggugonggu.groupbuy;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.gonggugonggu.groupbuy.service.GroupBuyClosingService;
+import com.gonggugonggu.groupbuy.service.GroupBuyOpeningScheduler;
+import com.gonggugonggu.groupbuy.service.GroupBuyService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -20,6 +23,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 import java.time.Instant;
 import java.util.Map;
+import java.util.HashMap;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -49,6 +53,126 @@ class GroupBuyFlowIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate jdbc;
+    @Autowired GroupBuyOpeningScheduler openingScheduler;
+    @Autowired GroupBuyService groupBuyService;
+    @Autowired GroupBuyClosingService closingService;
+
+    @Test
+    void scheduledGroupBuyOpensAutomaticallyAndProductHistoryIsPreserved() throws Exception {
+        Client owner = operator();
+        long productId = createProduct(owner);
+        Map<String, Object> dates = new HashMap<>(request(productId, "예약 독서등"));
+        dates.put("startsAt", Instant.now().plusSeconds(3600).toString());
+        dates.put("endsAt", Instant.now().plusSeconds(7200).toString());
+        long groupBuyId = id(mvc.perform(post("/operator/group-buys").session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(dates))).andExpect(status().isCreated()).andReturn());
+
+        mvc.perform(post("/operator/group-buys/{id}/schedule", groupBuyId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isConflict());
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 1};
+        long imageId = id(mvc.perform(multipart("/operator/products/{id}/images", productId)
+                .file(new MockMultipartFile("file", "cup.png", "image/png", png))
+                .param("kind", "THUMBNAIL").session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isCreated()).andReturn());
+        mvc.perform(post("/operator/group-buys/{id}/schedule", groupBuyId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("SCHEDULED"));
+        mvc.perform(get("/group-buys/{id}", groupBuyId)).andExpect(status().isNotFound());
+        mvc.perform(get("/group-buys").param("status", "SCHEDULED")).andExpect(status().isBadRequest());
+        mvc.perform(delete("/operator/products/{id}", productId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isConflict());
+        mvc.perform(delete("/operator/products/{id}/images/{imageId}", productId, imageId)
+                .session(owner.session()).header("X-CSRF-TOKEN", owner.token()))
+                .andExpect(status().isConflict());
+        mvc.perform(patch("/operator/products/{id}", productId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"새 독서등\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(patch("/operator/group-buys/{id}", groupBuyId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of(
+                        "startsAt", Instant.now().minusSeconds(60).toString()))))
+                .andExpect(status().isOk());
+        mvc.perform(post("/operator/group-buys/{id}/open", groupBuyId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isConflict());
+
+        openingScheduler.openDueGroupBuys();
+        mvc.perform(get("/operator/group-buys/{id}", groupBuyId).session(owner.session()))
+                .andExpect(jsonPath("$.status").value("OPEN"));
+        mvc.perform(get("/group-buys/{id}", groupBuyId))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.productName").value("새 독서등"));
+        mvc.perform(patch("/operator/products/{id}", productId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"공개 후 변경\"}"))
+                .andExpect(status().isConflict());
+        mvc.perform(delete("/operator/group-buys/{id}", groupBuyId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isConflict());
+        closingService.process(groupBuyId, Instant.now().plusSeconds(8000));
+        mvc.perform(delete("/operator/products/{id}", productId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isNoContent());
+        mvc.perform(get("/operator/products").session(owner.session()))
+                .andExpect(content().json("[]"));
+        mvc.perform(get("/group-buys/{id}", groupBuyId))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.productName").value("새 독서등"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM products WHERE id = ? AND archived_at IS NOT NULL",
+                Integer.class, productId)).isEqualTo(1);
+    }
+
+    @Test
+    void draftMustBeDeletedBeforeUnusedProduct() throws Exception {
+        Client owner = operator();
+        Client other = operator();
+        long productId = createProduct(owner);
+        long groupBuyId = id(mvc.perform(post("/operator/group-buys").session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(request(productId, "삭제할 초안"))))
+                .andExpect(status().isCreated()).andReturn());
+        mvc.perform(delete("/operator/group-buys/{id}", groupBuyId).session(other.session())
+                .header("X-CSRF-TOKEN", other.token())).andExpect(status().isNotFound());
+        mvc.perform(delete("/operator/products/{id}", productId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isConflict());
+        mvc.perform(delete("/operator/group-buys/{id}", groupBuyId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isNoContent());
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 1};
+        mvc.perform(multipart("/operator/products/{id}/images", productId)
+                .file(new MockMultipartFile("file", "item.png", "image/png", png))
+                .param("kind", "THUMBNAIL").session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isCreated());
+        mvc.perform(delete("/operator/products/{id}", productId).session(other.session())
+                .header("X-CSRF-TOKEN", other.token())).andExpect(status().isNotFound());
+        mvc.perform(delete("/operator/products/{id}", productId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isNoContent());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM products WHERE id = ?", Integer.class, productId))
+                .isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM product_images WHERE product_id = ?",
+                Integer.class, productId)).isZero();
+    }
+
+    @Test
+    void missedScheduleReturnsToPrivateDraftAndCanBeRemoved() throws Exception {
+        Client owner = operator();
+        long productId = createProduct(owner);
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 1};
+        mvc.perform(multipart("/operator/products/{id}/images", productId)
+                .file(new MockMultipartFile("file", "item.png", "image/png", png))
+                .param("kind", "THUMBNAIL").session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isCreated());
+        Map<String, Object> dates = new HashMap<>(request(productId, "예약 종료"));
+        dates.put("startsAt", Instant.now().plusSeconds(3600).toString());
+        dates.put("endsAt", Instant.now().plusSeconds(7200).toString());
+        long groupBuyId = id(mvc.perform(post("/operator/group-buys").session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(dates))).andExpect(status().isCreated()).andReturn());
+        mvc.perform(post("/operator/group-buys/{id}/schedule", groupBuyId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isOk());
+        groupBuyService.openScheduled(groupBuyId, Instant.now().plusSeconds(8000));
+        mvc.perform(get("/operator/group-buys/{id}", groupBuyId).session(owner.session()))
+                .andExpect(jsonPath("$.status").value("DRAFT"));
+        mvc.perform(get("/group-buys/{id}", groupBuyId)).andExpect(status().isNotFound());
+        mvc.perform(delete("/operator/group-buys/{id}", groupBuyId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isNoContent());
+    }
 
     @Test
     void draftStaysPrivateAndPublishedGroupBuyIsSearchable() throws Exception {

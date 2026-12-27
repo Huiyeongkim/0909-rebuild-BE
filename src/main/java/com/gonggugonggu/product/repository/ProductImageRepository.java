@@ -10,6 +10,8 @@ import java.util.List;
 import java.util.Optional;
 
 public interface ProductImageRepository extends JpaRepository<ProductImage, Long> {
+    void deleteAllByProductId(Long productId);
+
     boolean existsByProductIdAndKind(Long productId, ProductImageKind kind);
 
     Optional<ProductImage> findByIdAndProductId(Long id, Long productId);

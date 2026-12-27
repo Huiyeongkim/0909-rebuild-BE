@@ -28,18 +28,22 @@ public interface GroupBuyRepository extends JpaRepository<GroupBuy, Long> {
     Optional<GroupBuy> findOwnedWithLock(@Param("id") Long id, @Param("email") String email);
 
     @EntityGraph(attributePaths = "product")
-    @Query("select g from GroupBuy g where g.status <> :draft "
+    @Query("select g from GroupBuy g where g.status <> :draft and g.status <> :scheduled "
             + "and (:status is null or g.status = :status) "
             + "and (:q is null or lower(g.title) like lower(concat('%', :q, '%')))")
     Page<GroupBuy> searchPublished(@Param("draft") GroupBuyStatus draft,
+                                   @Param("scheduled") GroupBuyStatus scheduled,
                                    @Param("status") GroupBuyStatus status,
                                    @Param("q") String q, Pageable pageable);
 
     @EntityGraph(attributePaths = "product")
-    @Query("select g from GroupBuy g where g.id = :id and g.status <> :draft")
-    Optional<GroupBuy> findPublishedById(@Param("id") Long id, @Param("draft") GroupBuyStatus draft);
+    @Query("select g from GroupBuy g where g.id = :id and g.status <> :draft and g.status <> :scheduled")
+    Optional<GroupBuy> findPublishedById(@Param("id") Long id, @Param("draft") GroupBuyStatus draft,
+                                         @Param("scheduled") GroupBuyStatus scheduled);
 
-    boolean existsByProductIdAndStatusNot(Long productId, GroupBuyStatus status);
+    boolean existsByProductIdAndStatusIn(Long productId, List<GroupBuyStatus> statuses);
+    boolean existsByProductIdAndStatus(Long productId, GroupBuyStatus status);
+    List<GroupBuy> findAllByProductId(Long productId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select g from GroupBuy g where g.id = :id")
@@ -54,6 +58,10 @@ public interface GroupBuyRepository extends JpaRepository<GroupBuy, Long> {
     @Query("select g.id from GroupBuy g where g.status = :status and g.endsAt <= :now order by g.endsAt")
     List<Long> findDueIds(@Param("status") GroupBuyStatus status, @Param("now") Instant now,
                           Pageable pageable);
+
+    @Query("select g.id from GroupBuy g where g.status = :status and g.startsAt <= :now order by g.startsAt")
+    List<Long> findDueStartIds(@Param("status") GroupBuyStatus status, @Param("now") Instant now,
+                               Pageable pageable);
 
     @Query("select g.id from GroupBuy g where g.status = :status order by g.endsAt")
     List<Long> findIdsByStatus(@Param("status") GroupBuyStatus status, Pageable pageable);

@@ -77,7 +77,7 @@ public class GroupBuy extends BaseEntity {
 
     public void update(String title, Long unitPrice, Integer targetQuantity,
                        Integer maxQuantity, Instant startsAt, Instant endsAt) {
-        if (status != GroupBuyStatus.DRAFT) {
+        if (status != GroupBuyStatus.DRAFT && status != GroupBuyStatus.SCHEDULED) {
             throw new IllegalStateException("공개된 공동구매는 수정할 수 없습니다.");
         }
         if (title == null && unitPrice == null && targetQuantity == null && maxQuantity == null
@@ -90,9 +90,28 @@ public class GroupBuy extends BaseEntity {
                 startsAt == null ? this.startsAt : startsAt, endsAt == null ? this.endsAt : endsAt);
     }
 
+    public void schedule(Instant now, boolean hasThumbnail) {
+        if (status != GroupBuyStatus.DRAFT || !hasThumbnail || !now.isBefore(endsAt)) {
+            throw new IllegalStateException("공동구매 예약 조건을 확인해 주세요.");
+        }
+        status = GroupBuyStatus.SCHEDULED;
+    }
+
+    public void resetMissedSchedule(Instant now) {
+        if (status == GroupBuyStatus.SCHEDULED && !now.isBefore(endsAt)) {
+            status = GroupBuyStatus.DRAFT;
+        }
+    }
+
+    public void deleteBeforeOpening() {
+        if (status != GroupBuyStatus.DRAFT && status != GroupBuyStatus.SCHEDULED) {
+            throw new IllegalStateException("공개된 공동구매는 삭제할 수 없습니다.");
+        }
+    }
+
     public void open(Instant now, boolean hasThumbnail) {
-        if (status != GroupBuyStatus.DRAFT) {
-            throw new IllegalStateException("초안 공동구매만 공개할 수 있습니다.");
+        if (status != GroupBuyStatus.DRAFT && status != GroupBuyStatus.SCHEDULED) {
+            throw new IllegalStateException("초안 또는 예약 공동구매만 공개할 수 있습니다.");
         }
         if (!hasThumbnail) {
             throw new IllegalStateException("대표 이미지가 있어야 공개할 수 있습니다.");

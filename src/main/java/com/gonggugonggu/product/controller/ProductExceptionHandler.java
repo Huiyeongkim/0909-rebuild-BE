@@ -2,6 +2,7 @@ package com.gonggugonggu.product.controller;
 
 import com.gonggugonggu.auth.dto.ApiError;
 import com.gonggugonggu.product.exception.ProductImageNotFoundException;
+import com.gonggugonggu.product.exception.ProductChangeConflictException;
 import com.gonggugonggu.product.exception.ProductNotFoundException;
 import com.gonggugonggu.product.exception.ThumbnailAlreadyExistsException;
 import org.springframework.http.HttpStatus;
@@ -36,6 +37,12 @@ public class ProductExceptionHandler {
     ResponseEntity<ApiError> publishedProduct() {
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(new ApiError("PRODUCT_PUBLISHED", "공개된 공동구매에 연결된 상품은 수정할 수 없습니다."));
+    }
+
+    @ExceptionHandler(ProductChangeConflictException.class)
+    ResponseEntity<ApiError> productChangeConflict(ProductChangeConflictException exception) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new ApiError("PRODUCT_CHANGE_CONFLICT", exception.getMessage()));
     }
 
     @ExceptionHandler({IllegalArgumentException.class, MethodArgumentTypeMismatchException.class,

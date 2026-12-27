@@ -41,7 +41,7 @@ public class GroupBuyService {
 
     @Transactional
     public GroupBuyResponse create(String email, GroupBuyRequest request) {
-        Product product = products.findByIdAndOwnerEmail(request.productId(), email)
+        Product product = products.findWithLockByIdAndOwnerEmailAndArchivedAtIsNull(request.productId(), email)
                 .orElseThrow(ProductNotFoundException::new);
         GroupBuy groupBuy = groupBuys.saveAndFlush(GroupBuy.draft(product, request.title(),
                 request.unitPrice(), request.targetQuantity(), request.maxQuantity(),
@@ -63,6 +63,9 @@ public class GroupBuyService {
     public GroupBuyResponse update(String email, Long id, GroupBuyUpdateRequest request) {
         GroupBuy groupBuy = groupBuys.findOwnedWithLock(id, email)
                 .orElseThrow(GroupBuyNotFoundException::new);
+        if (groupBuy.getStatus() == GroupBuyStatus.SCHEDULED && !Instant.now().isBefore(groupBuy.getStartsAt())) {
+            throw new IllegalStateException("모집 시작 시각이 지난 예약은 수정할 수 없습니다.");
+        }
         groupBuy.update(request.title(), request.unitPrice(), request.targetQuantity(),
                 request.maxQuantity(), request.startsAt(), request.endsAt());
         groupBuys.flush();
@@ -70,12 +73,54 @@ public class GroupBuyService {
     }
 
     @Transactional
+    public GroupBuyResponse schedule(String email, Long id) {
+        GroupBuy candidate = owned(email, id);
+        Product product = products.findWithLockByIdAndOwnerEmailAndArchivedAtIsNull(
+                candidate.getProduct().getId(), email).orElseThrow(ProductNotFoundException::new);
+        GroupBuy groupBuy = groupBuys.findOwnedWithLock(id, email)
+                .orElseThrow(GroupBuyNotFoundException::new);
+        groupBuy.schedule(Instant.now(), images.existsByProductIdAndKind(product.getId(), ProductImageKind.THUMBNAIL));
+        groupBuys.flush();
+        return response(groupBuy);
+    }
+
+    @Transactional
+    public void openScheduled(Long id, Instant now) {
+        GroupBuy candidate = groupBuys.findById(id).orElse(null);
+        if (candidate == null || candidate.getStatus() != GroupBuyStatus.SCHEDULED) return;
+        Product product = products.findById(candidate.getProduct().getId()).orElse(null);
+        if (product == null) return;
+        Product lockedProduct = products.findWithLockByIdAndOwnerEmailAndArchivedAtIsNull(
+                product.getId(), product.getOwner().getEmail()).orElse(null);
+        if (lockedProduct == null) return;
+        GroupBuy groupBuy = groupBuys.findWithLockById(id).orElse(null);
+        if (groupBuy == null || groupBuy.getStatus() != GroupBuyStatus.SCHEDULED
+                || now.isBefore(groupBuy.getStartsAt())) return;
+        if (!now.isBefore(groupBuy.getEndsAt())) {
+            groupBuy.resetMissedSchedule(now);
+            return;
+        }
+        groupBuy.open(now, images.existsByProductIdAndKind(lockedProduct.getId(), ProductImageKind.THUMBNAIL));
+    }
+
+    @Transactional
+    public void delete(String email, Long id) {
+        GroupBuy groupBuy = groupBuys.findOwnedWithLock(id, email)
+                .orElseThrow(GroupBuyNotFoundException::new);
+        groupBuy.deleteBeforeOpening();
+        groupBuys.delete(groupBuy);
+    }
+
+    @Transactional
     public GroupBuyResponse open(String email, Long id) {
         GroupBuy candidate = owned(email, id);
-        Product product = products.findWithLockByIdAndOwnerEmail(candidate.getProduct().getId(), email)
+        Product product = products.findWithLockByIdAndOwnerEmailAndArchivedAtIsNull(candidate.getProduct().getId(), email)
                 .orElseThrow(ProductNotFoundException::new);
         GroupBuy groupBuy = groupBuys.findOwnedWithLock(id, email)
                 .orElseThrow(GroupBuyNotFoundException::new);
+        if (groupBuy.getStatus() != GroupBuyStatus.DRAFT) {
+            throw new IllegalStateException("초안 공동구매만 즉시 공개할 수 있습니다.");
+        }
         groupBuy.open(Instant.now(), images.existsByProductIdAndKind(product.getId(), ProductImageKind.THUMBNAIL));
         groupBuys.flush();
         return response(groupBuy);
@@ -84,11 +129,13 @@ public class GroupBuyService {
     @Transactional(readOnly = true)
     public Page<GroupBuyResponse> search(String q, GroupBuyStatus status, int page, int size) {
         if (page < 0 || size < 1 || size > 50 || status == GroupBuyStatus.DRAFT
+                || status == GroupBuyStatus.SCHEDULED
                 || (q != null && q.trim().length() > 120)) {
             throw new IllegalArgumentException("검색 조건이 올바르지 않습니다.");
         }
         String keyword = q == null || q.isBlank() ? null : q.trim();
-        Page<GroupBuy> result = groupBuys.searchPublished(GroupBuyStatus.DRAFT, status, keyword,
+        Page<GroupBuy> result = groupBuys.searchPublished(GroupBuyStatus.DRAFT, GroupBuyStatus.SCHEDULED,
+                status, keyword,
                 PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))));
         Map<Long, List<ProductImageReference>> references = references(result.getContent());
         return result.map(groupBuy -> GroupBuyResponse.from(groupBuy,
@@ -97,14 +144,14 @@ public class GroupBuyService {
 
     @Transactional(readOnly = true)
     public GroupBuyResponse getPublished(Long id) {
-        GroupBuy groupBuy = groupBuys.findPublishedById(id, GroupBuyStatus.DRAFT)
+        GroupBuy groupBuy = groupBuys.findPublishedById(id, GroupBuyStatus.DRAFT, GroupBuyStatus.SCHEDULED)
                 .orElseThrow(GroupBuyNotFoundException::new);
         return response(groupBuy);
     }
 
     @Transactional(readOnly = true)
     public ProductImageData publicImage(Long id, Long imageId) {
-        GroupBuy groupBuy = groupBuys.findPublishedById(id, GroupBuyStatus.DRAFT)
+        GroupBuy groupBuy = groupBuys.findPublishedById(id, GroupBuyStatus.DRAFT, GroupBuyStatus.SCHEDULED)
                 .orElseThrow(GroupBuyNotFoundException::new);
         ProductImage image = images.findByIdAndProductId(imageId, groupBuy.getProduct().getId())
                 .orElseThrow(GroupBuyNotFoundException::new);
