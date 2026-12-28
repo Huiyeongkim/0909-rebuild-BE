@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Instant;
 
-/** Called inside the caller's transaction: sale target, then order, then member. */
+/** Called inside the caller's transaction: product, then optional group buy, then order, then member. */
 @Component
 public class OrderInventory {
     private final ProductRepository products;
@@ -27,29 +27,30 @@ public class OrderInventory {
     }
 
     public Order lock(Order candidate) {
-        Object target = candidate.isDirect()
-                ? products.findWithLockById(candidate.getProduct().getId()).orElseThrow()
-                : groupBuys.findWithLockById(candidate.getGroupBuy().getId()).orElseThrow();
-        entities.refresh(target, LockModeType.PESSIMISTIC_WRITE);
+        var product = products.findWithLockById(candidate.getProduct().getId()).orElseThrow();
+        entities.refresh(product, LockModeType.PESSIMISTIC_WRITE);
+        if (!candidate.isDirect()) {
+            var groupBuy = groupBuys.findWithLockById(candidate.groupBuyId()).orElseThrow();
+            entities.refresh(groupBuy, LockModeType.PESSIMISTIC_WRITE);
+        }
         Order order = orders.findWithLockById(candidate.getId()).orElseThrow(OrderNotFoundException::new);
         entities.refresh(order, LockModeType.PESSIMISTIC_WRITE);
         return order;
     }
 
     public void release(Order order) {
-        if (order.isDirect()) order.getProduct().releaseReservation(order.getQuantity());
-        else order.getGroupBuy().releaseReservation(order.getQuantity());
+        order.getProduct().releaseReservation(order.getQuantity());
+        if (!order.isDirect()) order.getGroupBuy().releaseReservation(order.getQuantity());
     }
 
     public void confirm(Order order) {
-        if (order.isDirect()) order.getProduct().confirmReservation(order.getQuantity());
-        else order.getGroupBuy().confirmReservation(order.getQuantity());
+        order.getProduct().confirmReservation(order.getQuantity());
+        if (!order.isDirect()) order.getGroupBuy().confirmReservation(order.getQuantity());
     }
 
     public void cancelPaid(Order order) {
-        if (order.isDirect()) {
-            order.getProduct().restoreStock(order.getQuantity());
-        } else {
+        order.getProduct().restoreStock(order.getQuantity());
+        if (!order.isDirect()) {
             if (groupBuys.decreasePaidQuantityIfEnough(order.groupBuyId(), order.getQuantity(), Instant.now()) != 1)
                 throw new IllegalStateException("결제 완료 수량이 올바르지 않습니다.");
             entities.refresh(order.getGroupBuy());

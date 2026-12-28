@@ -319,6 +319,9 @@ class TossConfirmationIntegrationTest {
                 .isEqualTo(OrderStatus.PAID);
         assertThat(groupBuys.findById(pending.groupBuyId()).orElseThrow().getPaidQuantity()).isEqualTo(1);
         assertThat(toss.confirmCalls).isZero();
+        Product stock = products.findById(pending.order().productId()).orElseThrow();
+        assertThat(stock.getStockQuantity()).isEqualTo(1);
+        assertThat(stock.getReservedQuantity()).isZero();
     }
 
     @Test
@@ -358,6 +361,9 @@ class TossConfirmationIntegrationTest {
         assertThat(groupBuys.findById(pending.groupBuyId()).orElseThrow().getFinalPaidQuantity())
                 .isEqualTo(1);
         assertThat(orders.findById(pending.order().id()).orElseThrow().getShipmentStatus()).isNull();
+        Product stock = products.findById(pending.order().productId()).orElseThrow();
+        assertThat(stock.getStockQuantity()).isEqualTo(2);
+        assertThat(stock.getReservedQuantity()).isZero();
     }
 
     @Test
@@ -490,6 +496,9 @@ class TossConfirmationIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT amount FROM point_transactions WHERE event_key = ?",
                 Long.class, "purchase-reward-reversal:" + orderId)).isEqualTo(-90);
         assertThat(toss.cancelCalls).isEqualTo(1);
+        Product stock = products.findById(pending.order().productId()).orElseThrow();
+        assertThat(stock.getStockQuantity()).isEqualTo(2);
+        assertThat(stock.getReservedQuantity()).isZero();
     }
 
     @Test
@@ -620,7 +629,9 @@ class TossConfirmationIntegrationTest {
                 "operator-" + UUID.randomUUID() + "@example.com", "test-hash"));
         operator.approveOperator();
         members.saveAndFlush(operator);
-        Product product = products.saveAndFlush(Product.create(operator, "컵", "설명", "생활", 15000));
+        Product product = Product.create(operator, "컵", "설명", "생활", 15000);
+        product.configureStock(2);
+        product = products.saveAndFlush(product);
         GroupBuy groupBuy = GroupBuy.draft(product, "컵 공동구매", unitPrice, targetQuantity, 2,
                 Instant.now().minusSeconds(60), Instant.now().plusSeconds(3600));
         groupBuy.open(Instant.now(), true);

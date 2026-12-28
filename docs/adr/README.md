@@ -33,5 +33,6 @@ ADR은 이 서비스의 중요한 설계 선택과 그 이유를 코드와 함�
 | [ADR-0016](0016-2026-12-25-split-ec2-ghcr-deployment.md) | 2026-12-25 | ACCEPTED | DB·앱 EC2 분리와 GHCR 이미지 배포 |
 | [ADR-0017](0017-2026-12-27-product-archive.md) | 2026-12-27 | SUPERSEDED | 공동구매 이력이 있는 상품은 보관 |
 | [ADR-0018](0018-2026-12-27-group-buy-scheduling.md) | 2026-12-27 | ACCEPTED | 예약 공동구매를 시작 시각에 자동 공개 |
-| [ADR-0019](0019-2026-12-28-shared-purchase-orders.md) | 2026-12-28 | ACCEPTED | 일반 구매와 공동구매의 주문 처리 공유 |
+| [ADR-0019](0019-2026-12-28-shared-purchase-orders.md) | 2026-12-28 | SUPERSEDED | 일반 구매와 공동구매의 주문 처리 공유 |
 | [ADR-0020](0020-2026-12-28-direct-sale-product-history.md) | 2026-12-28 | ACCEPTED | 일반 판매 공개 후 상품 고정과 이력 보관 |
+| [ADR-0021](0021-2026-12-28-shared-product-inventory.md) | 2026-12-28 | ACCEPTED | 일반 구매와 공동구매의 공통 상품 재고 |

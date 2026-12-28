@@ -23,6 +23,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -52,12 +53,12 @@ public class OrderService {
         this.images = images;
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public OrderResponse create(String email, Long groupBuyId, String key, OrderRequest request) {
         return checkout(email, groupBuyId, null, key, request);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public OrderResponse createDirect(String email, Long productId, String key, OrderRequest request) {
         return checkout(email, null, productId, key, request);
     }
@@ -67,11 +68,11 @@ public class OrderService {
                 || request.pointAmount() < 0 || request.addressId() < 1) {
             throw new IllegalArgumentException("주문 입력 값이 올바르지 않습니다.");
         }
+        Long stockProductId = groupBuyId == null ? productId : groupBuys.findProductIdById(groupBuyId)
+                .orElseThrow(GroupBuyNotFoundException::new);
+        Product product = products.findWithLockById(stockProductId).orElseThrow(ProductNotFoundException::new);
         GroupBuy groupBuy = groupBuyId == null ? null : groupBuys.findWithLockById(groupBuyId)
                 .orElseThrow(GroupBuyNotFoundException::new);
-        Product product = groupBuy == null
-                ? products.findWithLockById(productId).orElseThrow(ProductNotFoundException::new)
-                : groupBuy.getProduct();
         Member member = members.findWithLockByEmail(email)
                 .orElseThrow(() -> new IllegalStateException("회원을 찾을 수 없습니다."));
         Order existing = orders.findByMemberEmailAndIdempotencyKey(email, key).orElse(null);
@@ -91,7 +92,10 @@ public class OrderService {
             throw new IllegalArgumentException("사용 포인트가 주문 금액을 초과합니다.");
         }
         if (groupBuy == null) product.reserve(request.quantity());
-        else groupBuy.reserve(request.quantity(), now);
+        else {
+            groupBuy.reserve(request.quantity(), now);
+            product.reserveStock(request.quantity());
+        }
         MemberAddress address = addresses.findByIdAndMemberEmail(request.addressId(), email)
                 .orElseThrow(() -> new IllegalArgumentException("본인 배송지를 선택해 주세요."));
         member.reservePoints(request.pointAmount());

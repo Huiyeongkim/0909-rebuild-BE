@@ -17,6 +17,9 @@ import java.util.Optional;
 import java.time.Instant;
 
 public interface GroupBuyRepository extends JpaRepository<GroupBuy, Long> {
+    @Query("select g.product.id from GroupBuy g where g.id = :id")
+    Optional<Long> findProductIdById(@Param("id") Long id);
+
     @EntityGraph(attributePaths = "product")
     List<GroupBuy> findAllByProductOwnerEmailOrderByCreatedAtDescIdDesc(String email);
 

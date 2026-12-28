@@ -142,6 +142,14 @@ public class ProductService {
     }
 
     @Transactional
+    public ProductResponse configureStock(String email, Long productId, int stockQuantity) {
+        Product product = ownedWithLock(email, productId);
+        product.configureStock(stockQuantity);
+        products.flush();
+        return response(product);
+    }
+
+    @Transactional
     public ProductResponse configureSale(String email, Long productId, ProductSaleRequest request) {
         Product product = ownedWithLock(email, productId);
         product.configureSale(request.salePrice(), request.stockQuantity(), request.saleEnabled(),

@@ -61,23 +61,36 @@ public class Product extends BaseEntity {
     @Column(name = "sale_published_at")
     private Instant salePublishedAt;
 
-    public void configureSale(long price, int stock, boolean enabled, boolean hasThumbnail, Instant now) {
-        if (archivedAt != null || price < 1 || stock < reservedQuantity || stock < 0) {
-            throw new IllegalArgumentException("가격과 확보 수량 이상의 일반 판매 재고를 확인해 주세요.");
+    public void configureSale(long price, Integer stock, boolean enabled, boolean hasThumbnail, Instant now) {
+        if (archivedAt != null || price < 1) {
+            throw new IllegalArgumentException("일반 판매가와 상품 상태를 확인해 주세요.");
         }
         if (enabled && !hasThumbnail) throw new IllegalStateException("대표 이미지가 있어야 판매할 수 있습니다.");
         salePrice = price;
-        stockQuantity = stock;
+        if (stock != null) configureStock(stock);
         saleEnabled = enabled;
         if (enabled && salePublishedAt == null) salePublishedAt = now;
+    }
+
+    public void configureStock(int stock) {
+        if (archivedAt != null || stock < 0 || stock < reservedQuantity) {
+            throw new IllegalArgumentException("상품 재고는 두 구매 방식의 결제 대기 확보 수량 이상이어야 합니다.");
+        }
+        stockQuantity = stock;
     }
 
     public int availableQuantity() { return stockQuantity - reservedQuantity; }
 
     public void reserve(int quantity) {
-        if (quantity < 1 || !saleEnabled || archivedAt != null || salePrice == null
-                || quantity > availableQuantity()) {
+        if (!saleEnabled || salePrice == null) {
             throw new IllegalStateException("판매 중인 상품과 구매 가능한 재고를 확인해 주세요.");
+        }
+        reserveStock(quantity);
+    }
+
+    public void reserveStock(int quantity) {
+        if (quantity < 1 || archivedAt != null || quantity > availableQuantity()) {
+            throw new IllegalStateException("구매 가능한 상품 재고가 부족합니다.");
         }
         reservedQuantity = Math.addExact(reservedQuantity, quantity);
     }
