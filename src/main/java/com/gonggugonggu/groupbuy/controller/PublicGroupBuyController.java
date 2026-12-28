@@ -26,9 +26,10 @@ public class PublicGroupBuyController {
     @GetMapping
     public Page<GroupBuyResponse> search(@RequestParam(required = false) String q,
                                          @RequestParam(required = false) GroupBuyStatus status,
+                                         @RequestParam(required = false) Long productId,
                                          @RequestParam(defaultValue = "0") int page,
                                          @RequestParam(defaultValue = "20") int size) {
-        return service.search(q, status, page, size);
+        return service.search(q, status, productId, page, size);
     }
 
     @GetMapping("/{groupBuyId}")
