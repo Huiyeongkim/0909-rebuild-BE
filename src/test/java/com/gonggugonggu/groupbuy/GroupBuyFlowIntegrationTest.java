@@ -269,6 +269,58 @@ class GroupBuyFlowIntegrationTest {
                 .andExpect(status().isNotFound());
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM flyway_schema_history "
                 + "WHERE version = '6' AND success = 1", Integer.class)).isEqualTo(1);
+
+        // A configured but never-published direct sale must not leak its price or a broken product link.
+        mvc.perform(patch("/operator/products/{id}/sale", productId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"salePrice\":12000,\"saleEnabled\":false,\"stockQuantity\":10}"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/group-buys/{id}", groupBuyId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.regularPrice").value(15000))
+                .andExpect(jsonPath("$.salePrice").value((Object) null))
+                .andExpect(jsonPath("$.productDetailAvailable").value(false));
+        mvc.perform(get("/products/{id}", productId)).andExpect(status().isNotFound());
+
+        mvc.perform(patch("/operator/products/{id}/sale", productId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"salePrice\":12000,\"saleEnabled\":true}"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/group-buys/{id}", groupBuyId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.regularPrice").value(15000))
+                .andExpect(jsonPath("$.salePrice").value(12000))
+                .andExpect(jsonPath("$.productDetailAvailable").value(true));
+        mvc.perform(get("/group-buys").param("q", "새 컵"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].regularPrice").value(15000))
+                .andExpect(jsonPath("$.content[0].productDetailAvailable").value(true));
+        mvc.perform(get("/products/{id}", productId)).andExpect(status().isOk());
+
+        // Paused and sold-out products keep their public detail; the price is the current value.
+        mvc.perform(patch("/operator/products/{id}/sale", productId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"salePrice\":13000,\"saleEnabled\":false,\"stockQuantity\":0}"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/group-buys/{id}", groupBuyId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.salePrice").value(13000))
+                .andExpect(jsonPath("$.productDetailAvailable").value(true));
+        mvc.perform(get("/products/{id}", productId)).andExpect(status().isOk());
+
+        closingService.process(groupBuyId, Instant.now().plus(2, HOURS));
+        mvc.perform(delete("/operator/products/{id}", productId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isNoContent());
+        mvc.perform(get("/group-buys/{id}", groupBuyId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.regularPrice").value(15000))
+                .andExpect(jsonPath("$.salePrice").value((Object) null))
+                .andExpect(jsonPath("$.productDetailAvailable").value(false));
+        mvc.perform(get("/products/{id}", productId)).andExpect(status().isNotFound());
+        jdbc.update("UPDATE products SET regular_price = NULL WHERE id = ?", productId);
+        mvc.perform(get("/group-buys/{id}", groupBuyId))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.regularPrice").value((Object) null));
+
     }
 
     @Test
