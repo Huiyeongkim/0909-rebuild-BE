@@ -1,6 +1,7 @@
 package com.gonggugonggu.groupbuy;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import jakarta.persistence.EntityManager;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gonggugonggu.groupbuy.service.GroupBuyClosingService;
 import com.gonggugonggu.groupbuy.service.GroupBuyOpeningScheduler;
@@ -16,6 +17,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.test.web.servlet.MvcResult;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -54,6 +56,7 @@ class GroupBuyFlowIntegrationTest {
     }
 
     @Autowired MockMvc mvc;
+    @Autowired EntityManager entityManager;
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate jdbc;
     @Autowired GroupBuyOpeningScheduler openingScheduler;
@@ -324,6 +327,71 @@ class GroupBuyFlowIntegrationTest {
     }
 
     @Test
+    @Transactional
+    void productHistoryFiltersPrivateAndOtherProductsAndPagesActiveFirst() throws Exception {
+        Client owner = operator();
+        long productId = createProduct(owner);
+        long otherProductId = createProduct(owner);
+        long open = historyFixture(owner, productId, "OPEN", 1);
+        long secondOpen = historyFixture(owner, productId, "OPEN", 1);
+        long succeeded = historyFixture(owner, productId, "SUCCEEDED", 2);
+        long failed = historyFixture(owner, productId, "FAILED", 3);
+        long closing = historyFixture(owner, productId, "CLOSING", 4);
+        long expiredOpen = historyFixture(owner, productId, "OPEN", 5);
+        jdbc.update("UPDATE group_buys SET ends_at = ? WHERE id = ?",
+                LocalDateTime.ofInstant(Instant.now().minusSeconds(60), ZoneOffset.UTC), expiredOpen);
+        historyFixture(owner, productId, "DRAFT", 6);
+        historyFixture(owner, productId, "SCHEDULED", 7);
+        historyFixture(owner, otherProductId, "OPEN", 8);
+        entityManager.clear();
+
+        String product = Long.toString(productId);
+        mvc.perform(get("/group-buys").param("productId", product).param("size", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(6))
+                .andExpect(jsonPath("$.totalPages").value(3))
+                .andExpect(jsonPath("$.content[0].id").value(secondOpen))
+                .andExpect(jsonPath("$.content[1].id").value(open));
+        mvc.perform(get("/group-buys").param("productId", product).param("size", "2").param("page", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].id").value(expiredOpen))
+                .andExpect(jsonPath("$.content[1].id").value(closing));
+        mvc.perform(get("/group-buys").param("productId", product).param("size", "2").param("page", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].id").value(failed))
+                .andExpect(jsonPath("$.content[1].id").value(succeeded));
+        mvc.perform(get("/group-buys").param("productId", product).param("status", "SUCCEEDED")
+                        .param("q", "이력"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(succeeded));
+        mvc.perform(get("/group-buys").param("productId", product).param("q", "없는 제목"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(get("/group-buys").param("productId", Long.toString(Long.MAX_VALUE)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        for (String invalid : new String[]{"0", "-1", "abc"}) {
+            mvc.perform(get("/group-buys").param("productId", invalid)).andExpect(status().isBadRequest());
+        }
+        for (String privateStatus : new String[]{"DRAFT", "SCHEDULED"}) {
+            mvc.perform(get("/group-buys").param("productId", product).param("status", privateStatus))
+                    .andExpect(status().isBadRequest());
+        }
+        // Without a product filter, existing latest-first search ordering is preserved.
+        mvc.perform(get("/group-buys").param("q", "이력-" + productId + "-"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(6))
+                .andExpect(jsonPath("$.content[0].id").value(expiredOpen));
+    }
+
+    private long historyFixture(Client owner, long productId, String status, int day) throws Exception {
+        long id = id(mvc.perform(post("/operator/group-buys").session(owner.session())
+                        .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(request(productId, "이력-" + productId + "-" + status))))
+                .andExpect(status().isCreated()).andReturn());
+        jdbc.update("UPDATE group_buys SET status = ?, created_at = ? WHERE id = ?",
+                status, LocalDateTime.of(2026, 1, day, 0, 0), id);
+        return id;
+    }
+
+    @Test
     void invalidRangeAndMemberRoleAreRejected() throws Exception {
         Client member = signupAndLogin(false);
         mvc.perform(get("/operator/group-buys").session(member.session()))
@@ -377,7 +445,10 @@ class GroupBuyFlowIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("email", email, "password", "password123"))))
                 .andExpect(status().isCreated());
-        if (operator) jdbc.update("UPDATE members SET role = 'OPERATOR' WHERE email = ?", email);
+        if (operator) {
+            jdbc.update("UPDATE members SET role = 'OPERATOR' WHERE email = ?", email);
+            entityManager.clear();
+        }
         mvc.perform(post("/auth/login").session(session).header("X-CSRF-TOKEN", token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("email", email, "password", "password123"))))

@@ -33,11 +33,16 @@ public interface GroupBuyRepository extends JpaRepository<GroupBuy, Long> {
     @EntityGraph(attributePaths = "product")
     @Query("select g from GroupBuy g where g.status <> :draft and g.status <> :scheduled "
             + "and (:status is null or g.status = :status) "
-            + "and (:q is null or lower(g.title) like lower(concat('%', :q, '%')))")
+            + "and (:productId is null or g.product.id = :productId) "
+            + "and (:q is null or lower(g.title) like lower(concat('%', :q, '%'))) "
+            + "order by case when :productId is not null "
+            + "and g.status = com.gonggugonggu.groupbuy.domain.GroupBuyStatus.OPEN "
+            + "and g.endsAt > :now then 0 else 1 end, g.createdAt desc, g.id desc")
     Page<GroupBuy> searchPublished(@Param("draft") GroupBuyStatus draft,
                                    @Param("scheduled") GroupBuyStatus scheduled,
                                    @Param("status") GroupBuyStatus status,
-                                   @Param("q") String q, Pageable pageable);
+                                   @Param("q") String q, @Param("productId") Long productId,
+                                   @Param("now") Instant now, Pageable pageable);
 
     @EntityGraph(attributePaths = "product")
     @Query("select g from GroupBuy g where g.id = :id and g.status <> :draft and g.status <> :scheduled")

@@ -17,7 +17,6 @@ import com.gonggugonggu.product.repository.ProductImageRepository;
 import com.gonggugonggu.product.repository.ProductRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -132,16 +131,16 @@ public class GroupBuyService {
     }
 
     @Transactional(readOnly = true)
-    public Page<GroupBuyResponse> search(String q, GroupBuyStatus status, int page, int size) {
+    public Page<GroupBuyResponse> search(String q, GroupBuyStatus status, Long productId, int page, int size) {
         if (page < 0 || size < 1 || size > 50 || status == GroupBuyStatus.DRAFT
                 || status == GroupBuyStatus.SCHEDULED
+                || (productId != null && productId <= 0)
                 || (q != null && q.trim().length() > 120)) {
             throw new IllegalArgumentException("검색 조건이 올바르지 않습니다.");
         }
         String keyword = q == null || q.isBlank() ? null : q.trim();
         Page<GroupBuy> result = groupBuys.searchPublished(GroupBuyStatus.DRAFT, GroupBuyStatus.SCHEDULED,
-                status, keyword,
-                PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))));
+                status, keyword, productId, Instant.now(), PageRequest.of(page, size));
         Map<Long, List<ProductImageReference>> references = references(result.getContent());
         return result.map(groupBuy -> GroupBuyResponse.from(groupBuy,
                 references.getOrDefault(groupBuy.getProduct().getId(), List.of())));
