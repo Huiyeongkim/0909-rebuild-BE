@@ -1,5 +1,7 @@
 package com.gonggugonggu.product;
 
+import jakarta.persistence.EntityManager;
+import org.springframework.transaction.annotation.Transactional;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -44,6 +46,8 @@ class ProductFlowIntegrationTest {
         properties.add("spring.datasource.username", MYSQL::getUsername);
         properties.add("spring.datasource.password", MYSQL::getPassword);
     }
+
+    @Autowired EntityManager entityManager;
 
     @Autowired
     MockMvc mvc;
@@ -254,6 +258,50 @@ class ProductFlowIntegrationTest {
         mvc.perform(get(publicImage)).andExpect(status().isOk()).andExpect(content().bytes(png));
     }
 
+    @Test
+    @Transactional
+    void publicSaleFiltersUseAvailableStockAndExcludePrivateAndArchivedProducts() throws Exception {
+        Client owner = operator("filters-" + UUID.randomUUID() + "@example.com");
+        long selling = saleFixture(owner, true, 5, 2, true, false);
+        long reservedOut = saleFixture(owner, true, 2, 2, true, false);
+        long soldOut = saleFixture(owner, true, 0, 0, true, false);
+        long paused = saleFixture(owner, false, 0, 0, true, false);
+        saleFixture(owner, true, 5, 0, false, false);
+        saleFixture(owner, false, 5, 0, true, true);
+        entityManager.clear();
+        mvc.perform(get("/products")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(4));
+        mvc.perform(get("/products").param("saleStatus", "SELLING"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(selling));
+        mvc.perform(get("/products").param("saleStatus", "SOLD_OUT").param("size", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.totalPages").value(2)).andExpect(jsonPath("$.content[0].id").value(soldOut));
+        mvc.perform(get("/products").param("saleStatus", "SOLD_OUT").param("size", "1").param("page", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].id").value(reservedOut));
+        mvc.perform(get("/products").param("saleStatus", "PAUSED"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(paused));
+        mvc.perform(get("/products").param("saleStatus", "UNKNOWN")).andExpect(status().isBadRequest());
+        mvc.perform(get("/products").param("saleStatus", "SELLING").param("page", "-1"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/products").param("saleStatus", "SELLING").param("page", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content.length()").value(0));
+    }
+
+    private long saleFixture(Client owner, boolean enabled, int stock, int reserved,
+                             boolean published, boolean archived) throws Exception {
+        long id = json.readTree(mvc.perform(post("/operator/products").session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"필터 상품\",\"description\":\"설명\",\"category\":\"생활\",\"regularPrice\":1000}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("id").asLong();
+        jdbc.update("UPDATE products SET sale_enabled = ?, sale_price = 1000, stock_quantity = ?, "
+                        + "reserved_quantity = ?, sale_published_at = ?, archived_at = ? WHERE id = ?",
+                enabled, stock, reserved, published ? java.sql.Timestamp.from(java.time.Instant.now()) : null,
+                archived ? java.sql.Timestamp.from(java.time.Instant.now()) : null, id);
+        return id;
+    }
+
     private Client operator(String email) throws Exception {
         return login(email, true);
     }
@@ -269,6 +317,7 @@ class ProductFlowIntegrationTest {
                 .andExpect(status().isCreated());
         if (operator) {
             jdbc.update("UPDATE members SET role = 'OPERATOR' WHERE email = ?", email);
+            entityManager.clear();
         }
         mvc.perform(post("/auth/login").session(session).header("X-CSRF-TOKEN", token)
                         .contentType(MediaType.APPLICATION_JSON)

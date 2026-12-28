@@ -2,6 +2,7 @@ package com.gonggugonggu.groupbuy.controller;
 
 import com.gonggugonggu.groupbuy.domain.GroupBuyStatus;
 import com.gonggugonggu.groupbuy.dto.GroupBuyResponse;
+import com.gonggugonggu.groupbuy.dto.GroupBuyPhase;
 import com.gonggugonggu.groupbuy.service.GroupBuyService;
 import com.gonggugonggu.product.dto.ProductImageData;
 import org.springframework.data.domain.Page;
@@ -27,9 +28,10 @@ public class PublicGroupBuyController {
     public Page<GroupBuyResponse> search(@RequestParam(required = false) String q,
                                          @RequestParam(required = false) GroupBuyStatus status,
                                          @RequestParam(required = false) Long productId,
+                                         @RequestParam(required = false) GroupBuyPhase phase,
                                          @RequestParam(defaultValue = "0") int page,
                                          @RequestParam(defaultValue = "20") int size) {
-        return service.search(q, status, productId, page, size);
+        return service.search(q, status, productId, phase, page, size);
     }
 
     @GetMapping("/{groupBuyId}")

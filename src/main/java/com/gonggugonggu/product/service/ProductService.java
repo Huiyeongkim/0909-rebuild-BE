@@ -11,6 +11,7 @@ import com.gonggugonggu.product.dto.ProductImageData;
 import com.gonggugonggu.product.dto.ProductImageResponse;
 import com.gonggugonggu.product.dto.ProductRequest;
 import com.gonggugonggu.product.dto.ProductResponse;
+import com.gonggugonggu.product.dto.ProductSaleStatus;
 import com.gonggugonggu.product.dto.ProductSaleRequest;
 import com.gonggugonggu.product.dto.ProductUpdateRequest;
 import com.gonggugonggu.product.exception.ProductChangeConflictException;
@@ -159,9 +160,9 @@ public class ProductService {
     }
 
     @Transactional(readOnly = true)
-    public Page<ProductResponse> listPublished(int page, int size) {
+    public Page<ProductResponse> listPublished(int page, int size, ProductSaleStatus saleStatus) {
         if (page < 0 || size < 1 || size > 50) throw new IllegalArgumentException("페이지 조건이 올바르지 않습니다.");
-        var result = products.findBySalePublishedAtIsNotNullAndArchivedAtIsNull(
+        var result = products.searchPublished(saleStatus == null ? null : saleStatus.name(),
                 PageRequest.of(page, size,
                         Sort.by("id").descending()));
         var references = images.findReferencesByProductIds(result.getContent().stream().map(Product::getId).toList())

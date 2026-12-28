@@ -1,5 +1,6 @@
 package com.gonggugonggu.product.controller;
 import com.gonggugonggu.product.dto.ProductResponse;
+import com.gonggugonggu.product.dto.ProductSaleStatus;
 import com.gonggugonggu.product.service.ProductService;
 import org.springframework.data.domain.Page;
 import org.springframework.http.CacheControl;
@@ -18,8 +19,9 @@ public class PublicProductController {
     public PublicProductController(ProductService products) { this.products = products; }
     @GetMapping
     public Page<ProductResponse> list(@RequestParam(defaultValue="0") int page,
-                                      @RequestParam(defaultValue="20") int size) {
-        return products.listPublished(page, size);
+                                      @RequestParam(defaultValue="20") int size,
+                                      @RequestParam(required=false) ProductSaleStatus saleStatus) {
+        return products.listPublished(page, size, saleStatus);
     }
     @GetMapping("/{id}")
     public ProductResponse detail(@PathVariable Long id) { return products.getPublished(id); }
