@@ -38,7 +38,7 @@
 
 | 메서드·경로 | 목적 | 주요 규칙 |
 | --- | --- | --- |
-| `GET /group-buys` | 공동구매 목록·검색 | 공개된 공동구매만 반환; 선택 필터 `q`(제목 키워드), `status`; 페이지 조회 |
+| `GET /group-buys` | 공동구매 목록·검색 | 공개된 공동구매만 반환; 선택 필터 `q`(제목 키워드), `status`, `phase`, `productId`; 페이지 조회 |
 | `GET /group-buys/{groupBuyId}` | 상세·모집 현황 조회 | 목표·최대·현재 결제 완료 수량과 마감 시각 표시 |
 | `GET /group-buys/{groupBuyId}/images/{imageId}` | 공개 공동구매 이미지 조회 | 초안은 비공개, 연결 상품의 이미지만 조회 |
 | `POST /group-buys/{groupBuyId}/orders` | 수량·사용 포인트·배송지 선택 및 주문 생성 | `OPEN` 상태에서만 허용; 고객별 참여 제한 없음; 최대 판매 수량 안에서 10분간 임시 확보; 본인 배송지만 선택; 중복 요청 방지 키 필요. 서버가 총액과 Toss 결제액을 계산하고 포인트를 확보. Toss 결제액이 0이면 즉시 완료 |
@@ -100,9 +100,9 @@
 
 상품 API는 운영자 본인 상품만 다룬다. `POST /operator/products`는 `name`, `description`, `category`, `regularPrice` JSON을 받아 `201`을 반환한다. 이름은 120자, 설명은 2,000자, 카테고리는 60자 이하의 공백 아닌 문자열이고 정가는 양의 정수 원화 금액이다. 상품 목록·상세 응답에도 `regularPrice`를 반환한다. 마이그레이션 전 상품은 정가를 추정하지 않아 `null`로 반환한다. `GET /operator/products`는 본인 상품 배열을 최신순으로 반환하고, `GET /operator/products/{productId}`는 상세를 반환한다. `PATCH`는 제공한 필드만 수정하며 수정할 항목이 없거나 잘못된 값은 `400`이다. 공개 이력이 있는 상품은 정보 수정을 거절하지만, 정가가 `null`인 기존 상품은 `regularPrice`만 보낸 요청으로 한 번 등록할 수 있다. 그 뒤에는 공개 상품 수정 제한을 다시 적용한다. 다른 운영자의 상품과 없는 상품은 `404`다.
 
-이미지 추가는 `multipart/form-data`의 `file`과 `kind=THUMBNAIL|DETAIL`을 받는다. 파일당 최대 5MB이며 파일 내용의 형식 표식으로 JPEG·PNG·WebP만 허용한다. 대표 이미지는 상품당 하나이고 중복 추가는 `409`다. 성공 시 `201`과 이미지 `id`, `productId`, `kind`, `mimeType`, `sizeBytes`, `url`을 반환한다. 상품 응답의 `thumbnailUrl`과 `detailImageUrls`는 운영자 전용 이미지 조회 경로이며, 이미지 조회·삭제는 해당 상품 소유자만 가능하다. 파일 크기 초과는 `413`, 잘못된 형식은 `400`, 없는 이미지는 `404`다. 공개 공동구매 응답의 이미지 경로는 `/group-buys/{groupBuyId}/images/{imageId}`이며 로그인 없이 조회할 수 있다. 한 번 공개된 공동구매에 연결된 상품은 정보·이미지를 변경할 수 없다. 기존 상품의 미등록 정가 1회 보완만 예외다. 예약 공동구매가 연결된 상품의 대표 이미지는 예약 중 삭제할 수 없다. 상품 삭제는 `204`, 다른 운영자 또는 이미 보관된 상품은 `404`, 연결된 미종료 공동구매가 있으면 `409 PRODUCT_CHANGE_CONFLICT`다. 종료 이력이 있는 상품은 `archived_at`을 기록해 운영자 상품 목록과 신규 공동구매에서 제외하지만 공개 이력은 유지한다.
+이미지 추가는 `multipart/form-data`의 `file`과 `kind=THUMBNAIL|DETAIL`을 받는다. 파일당 최대 5MB이며 파일 내용의 형식 표식으로 JPEG·PNG·WebP만 허용한다. 대표 이미지는 상품당 하나이고 중복 추가는 `409`다. 성공 시 `201`과 이미지 `id`, `productId`, `kind`, `mimeType`, `sizeBytes`, `url`을 반환한다. 상품 응답의 `thumbnailUrl`과 `detailImageUrls`는 운영자 전용 이미지 조회 경로이며, 이미지 조회·삭제는 해당 상품 소유자만 가능하다. 파일 크기 초과는 `413`, 잘못된 형식은 `400`, 없는 이미지는 `404`다. 공개 공동구매 응답의 이미지 경로는 `/group-buys/{groupBuyId}/images/{imageId}`이며 로그인 없이 조회할 수 있다. 한 번 모집을 시작한 공동구매에 연결된 상품은 정보·이미지를 변경할 수 없다. 기존 상품의 미등록 정가 1회 보완만 예외다. 예약 공동구매가 연결된 상품의 대표 이미지는 예약 중 삭제할 수 없다. 상품 삭제는 `204`, 다른 운영자 또는 이미 보관된 상품은 `404`, 연결된 미종료 공동구매가 있으면 `409 PRODUCT_CHANGE_CONFLICT`다. 종료 이력이 있는 상품은 `archived_at`을 기록해 운영자 상품 목록과 신규 공동구매에서 제외하지만 공개 이력은 유지한다.
 
-`POST /operator/group-buys`는 `productId`, `title`, `unitPrice`, `targetQuantity`, `maxQuantity`, `startsAt`, `endsAt`을 받고 `DRAFT`를 반환한다. 제목은 120자 이하, 가격은 양수, 수량은 `1 <= targetQuantity <= maxQuantity`, 기간은 `startsAt < endsAt`이다. 운영 화면은 한국 시간 기준 매시 정각만 입력한다. `PATCH`는 초안과 시작 전 예약의 제공 필드만 수정하며 상품 변경은 허용하지 않는다. `POST .../schedule`은 대표 이미지가 있고 시작 시각이 미래이며 시작·마감 시각이 매시 정각인 초안만 `SCHEDULED`로 바꾼다. 정각이 아니거나 시작 시각이 지난 예약 요청은 `409 GROUP_BUY_CONFLICT`, 예약된 공구를 정각이 아닌 시각 또는 지난 시작 시각으로 수정하면 `400`이다. 매시 정각 자동 시작 작업이 `OPEN`으로 전환하며, 종료 시각을 지나도록 시작하지 못한 예약은 `DRAFT`로 되돌린다. `OPEN`의 자동 마감도 매시 정각 실행한다. 기존 `POST .../open`은 모집 기간 내 즉시 공개 API로 유지한다. 공개 후 수정·중복 공개와 초안·예약 외 공동구매 삭제는 `409`다. 고객 목록·상세는 `DRAFT`와 `SCHEDULED`를 제외한다. `q` 제목 키워드와 `status`, `page`(0부터), `size`(1~50, 기본 20)를 지원하며 비공개 상태 검색은 `400`이다.
+`POST /operator/group-buys`는 `productId`, `title`, `unitPrice`, `targetQuantity`, `maxQuantity`, `startsAt`, `endsAt`을 받고 `DRAFT`를 반환한다. 제목은 120자 이하, 가격은 양수, 수량은 `1 <= targetQuantity <= maxQuantity`, 기간은 `startsAt < endsAt`이다. 운영 화면은 한국 시간 기준 매시 정각만 입력한다. `PATCH`는 초안과 시작 전 예약의 제공 필드만 수정하며 상품 변경은 허용하지 않는다. `POST .../schedule`은 대표 이미지가 있고 시작 시각이 미래이며 시작·마감 시각이 매시 정각인 초안만 `SCHEDULED`로 바꾼다. 정각이 아니거나 시작 시각이 지난 예약 요청은 `409 GROUP_BUY_CONFLICT`, 예약된 공구를 정각이 아닌 시각 또는 지난 시작 시각으로 수정하면 `400`이다. 매시 정각 자동 시작 작업이 `OPEN`으로 전환하며, 종료 시각을 지나도록 시작하지 못한 예약은 `DRAFT`로 되돌린다. `OPEN`의 자동 마감도 매시 정각 실행한다. 기존 `POST .../open`은 모집 기간 내 즉시 공개 API로 유지한다. 모집 시작 후 수정·중복 시작과 초안·예약 외 공동구매 삭제는 `409`다. 고객 목록·상세·이미지는 `DRAFT`만 제외하고 `SCHEDULED`는 시작 전 미리보기로 공개한다. `q` 제목 키워드와 `status`, `page`(0부터), `size`(1~50, 기본 20)를 지원하며 `status=DRAFT` 검색은 `400`이다.
 
 모집 종료 후 주기 작업이 `OPEN → CLOSING`으로 바꾸어 신규 주문을 막고 기존 결제 시도는 `주문 생성 시각 + 10분`까지 정리한다. 결제 대기 주문이 모두 승인 또는 만료되면 당시 결제 완료 수량을 `finalPaidQuantity`에 보존하고 `SUCCEEDED` 또는 `FAILED`로 한 번만 판정한다. 실패한 공동구매의 결제 완료 주문은 기존 취소 재시도 흐름에 접수한다. 가상 배송은 성공 시 `REQUESTED`로 시작해 30초 뒤 `IN_TRANSIT`, 다시 30초 뒤 `DELIVERED`가 된다. 배송 완료 시 구매 포인트를 한 번만 적립한다. 운영자 수동 마감 API는 운영 정책이 정해질 때 추가한다.
 
@@ -189,7 +189,7 @@ Toss 승인·취소 요청의 `429 Too Many Requests`는 결제 거절이 아닌
 
 | API | 동작 |
 | --- | --- |
-| `GET /products?page=0&size=20` | 일반 판매 공개 이력이 있고 보관되지 않은 상품 페이지; 판매 중지·품절도 상태와 함께 반환 |
+| `GET /products?page=0&size=20&saleStatus=SELLING` | 일반 판매 공개 이력이 있고 보관되지 않은 상품 페이지; 판매 중지·품절도 상태와 함께 반환 |
 | `GET /products/{productId}` | 일반 상품 상세; 미공개·보관 상품은 404 |
 | `GET /products/{productId}/images/{imageId}` | 일반 판매 공개 이력과 이미지 소속 확인; 보관 후에도 기존 이미지 제공 |
 | `PATCH /operator/products/{productId}/inventory` | 본인 상품의 공통 `stockQuantity`(필수, 0 이상·두 유형 확보 수량 이상) 설정; 일반 판매가·판매 여부와 독립 |
@@ -231,8 +231,16 @@ Toss 승인·취소 요청의 `429 Too Many Requests`는 결제 거절이 아닌
 
 ## 일반 상품 상세의 공동구매 내역
 
-`GET /group-buys?productId={id}&page=0&size=20`은 동일 상품에 연결된 공개 공구만 페이지로 반환한다. `productId`는 선택적 양수 정수이며, 잘못된 값은 400, 존재하지 않는 상품은 빈 페이지를 반환한다. 기존 `q`·`status`와 함께 사용하면 모든 조건을 만족하는 공구만 반환한다. `DRAFT`·`SCHEDULED`는 항상 제외하고 해당 상태 필터 요청은 기존처럼 400이다.
+`GET /group-buys?productId={id}&page=0&size=20`은 동일 상품에 연결된 공개 공구만 페이지로 반환한다. `productId`는 선택적 양수 정수이며, 잘못된 값은 400, 존재하지 않는 상품은 빈 페이지를 반환한다. 기존 `q`·`status`와 함께 사용하면 모든 조건을 만족하는 공구만 반환한다. `DRAFT`는 항상 제외하고 해당 상태 필터는 400이다. `SCHEDULED`는 공개하며 `status=SCHEDULED`도 지원한다.
 
 상품 필터가 있을 때 모집 기간이 남은 `OPEN`을 먼저, 각 그룹 내에서는 생성 시각·ID 내림차순으로 반환한다. 기간이 지난 `OPEN`은 마감 결과 대기 이력으로 분류한다. 상품 필터가 없으면 기존 생성 시각·ID 내림차순을 유지한다. 상품의 일반 판매 여부가 공구의 공개 조건을 변경하지 않는다.
 
 일반 상품 상세 UI에는 현재 일반 판매가만 표시하며 정가·할인율·할인 금액·정확한 재고 수량을 표시하지 않는다. 판매 중지는 `판매 중지`, 가용 재고가 없으면 `품절`로 표시하고 구매 버튼을 비활성화한다. 수량 입력 단계에서 조회된 일반 상품 가용 재고를 초과하지 않도록 제한하되, 동시 구매에 대한 최종 재고 검증과 확보는 기존 주문 API가 담당한다. 공동구매 이력의 로딩·오류는 일반 구매와 독립적으로 처리한다.
+
+### 공개 목록 상태 필터
+
+`GET /group-buys`의 선택 매개변수 `phase`는 `ONGOING`(진행 중: `OPEN`이고 `endsAt > now`), `UPCOMING`(시작 전: `SCHEDULED`), `CLOSED`(마감: `CLOSING`·`SUCCEEDED`·`FAILED` 또는 `OPEN`이고 `endsAt <= now`)이다. 생략하면 모든 공개 상태를 반환한다. `q`·`status`·`productId`와 교집합으로 적용한다. 종료 경계와 페이지 집계에는 요청 시점의 동일한 서버 시간을 사용하며 정렬은 기존과 같다. 카드의 정확한 상태와 마감 결과는 응답의 `status`로 유지한다.
+
+`GET /products`의 선택 매개변수 `saleStatus`는 `SELLING`(`saleEnabled=true`이고 `stockQuantity > reservedQuantity`), `SOLD_OUT`(`saleEnabled=true`이고 `stockQuantity <= reservedQuantity`), `PAUSED`(`saleEnabled=false`)이다. 생략하면 기존 전체 공개 목록이다. 일반 판매 이력이 없거나 보관된 상품은 제외한다. 각 필터는 배타적이며 페이지 조회·개수에 함께 적용된다. `page`는 0부터, `size`는 1~50(기본 20)이다. 알 수 없는 필터 값은 400이다.
+
+예약 미리보기에는 시작·마감 시각과 이미지를 제공하지만 주문 생성은 실제 `OPEN` 및 모집 기간 조건을 계속 검증한다. 예약의 수정·삭제·자동 시작 동작은 [ADR-0022](adr/0022-2026-12-28-public-scheduled-group-buys.md)를 따른다.

@@ -31,23 +31,27 @@ public interface GroupBuyRepository extends JpaRepository<GroupBuy, Long> {
     Optional<GroupBuy> findOwnedWithLock(@Param("id") Long id, @Param("email") String email);
 
     @EntityGraph(attributePaths = "product")
-    @Query("select g from GroupBuy g where g.status <> :draft and g.status <> :scheduled "
+    @Query("select g from GroupBuy g where g.status <> :draft "
             + "and (:status is null or g.status = :status) "
+            + "and (:phase is null "
+            + "or (:phase = 'UPCOMING' and g.status = com.gonggugonggu.groupbuy.domain.GroupBuyStatus.SCHEDULED) "
+            + "or (:phase = 'ONGOING' and g.status = com.gonggugonggu.groupbuy.domain.GroupBuyStatus.OPEN and g.endsAt > :now) "
+            + "or (:phase = 'CLOSED' and (g.status in (com.gonggugonggu.groupbuy.domain.GroupBuyStatus.CLOSING, "
+            + "com.gonggugonggu.groupbuy.domain.GroupBuyStatus.SUCCEEDED, com.gonggugonggu.groupbuy.domain.GroupBuyStatus.FAILED) "
+            + "or (g.status = com.gonggugonggu.groupbuy.domain.GroupBuyStatus.OPEN and g.endsAt <= :now)))) "
             + "and (:productId is null or g.product.id = :productId) "
             + "and (:q is null or lower(g.title) like lower(concat('%', :q, '%'))) "
             + "order by case when :productId is not null "
             + "and g.status = com.gonggugonggu.groupbuy.domain.GroupBuyStatus.OPEN "
             + "and g.endsAt > :now then 0 else 1 end, g.createdAt desc, g.id desc")
     Page<GroupBuy> searchPublished(@Param("draft") GroupBuyStatus draft,
-                                   @Param("scheduled") GroupBuyStatus scheduled,
                                    @Param("status") GroupBuyStatus status,
                                    @Param("q") String q, @Param("productId") Long productId,
-                                   @Param("now") Instant now, Pageable pageable);
+                                   @Param("phase") String phase, @Param("now") Instant now, Pageable pageable);
 
     @EntityGraph(attributePaths = "product")
-    @Query("select g from GroupBuy g where g.id = :id and g.status <> :draft and g.status <> :scheduled")
-    Optional<GroupBuy> findPublishedById(@Param("id") Long id, @Param("draft") GroupBuyStatus draft,
-                                         @Param("scheduled") GroupBuyStatus scheduled);
+    @Query("select g from GroupBuy g where g.id = :id and g.status <> :draft")
+    Optional<GroupBuy> findPublishedById(@Param("id") Long id, @Param("draft") GroupBuyStatus draft);
 
     boolean existsByProductIdAndStatusIn(Long productId, List<GroupBuyStatus> statuses);
     boolean existsByProductIdAndStatus(Long productId, GroupBuyStatus status);

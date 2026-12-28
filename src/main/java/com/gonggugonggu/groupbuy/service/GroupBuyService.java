@@ -4,6 +4,7 @@ import com.gonggugonggu.groupbuy.domain.GroupBuy;
 import com.gonggugonggu.groupbuy.domain.GroupBuyStatus;
 import com.gonggugonggu.groupbuy.dto.GroupBuyRequest;
 import com.gonggugonggu.groupbuy.dto.GroupBuyResponse;
+import com.gonggugonggu.groupbuy.dto.GroupBuyPhase;
 import com.gonggugonggu.groupbuy.dto.GroupBuyUpdateRequest;
 import com.gonggugonggu.groupbuy.exception.GroupBuyNotFoundException;
 import com.gonggugonggu.groupbuy.repository.GroupBuyRepository;
@@ -131,16 +132,15 @@ public class GroupBuyService {
     }
 
     @Transactional(readOnly = true)
-    public Page<GroupBuyResponse> search(String q, GroupBuyStatus status, Long productId, int page, int size) {
+    public Page<GroupBuyResponse> search(String q, GroupBuyStatus status, Long productId, GroupBuyPhase phase, int page, int size) {
         if (page < 0 || size < 1 || size > 50 || status == GroupBuyStatus.DRAFT
-                || status == GroupBuyStatus.SCHEDULED
                 || (productId != null && productId <= 0)
                 || (q != null && q.trim().length() > 120)) {
             throw new IllegalArgumentException("검색 조건이 올바르지 않습니다.");
         }
         String keyword = q == null || q.isBlank() ? null : q.trim();
-        Page<GroupBuy> result = groupBuys.searchPublished(GroupBuyStatus.DRAFT, GroupBuyStatus.SCHEDULED,
-                status, keyword, productId, Instant.now(), PageRequest.of(page, size));
+        Page<GroupBuy> result = groupBuys.searchPublished(GroupBuyStatus.DRAFT,
+                status, keyword, productId, phase == null ? null : phase.name(), Instant.now(), PageRequest.of(page, size));
         Map<Long, List<ProductImageReference>> references = references(result.getContent());
         return result.map(groupBuy -> GroupBuyResponse.from(groupBuy,
                 references.getOrDefault(groupBuy.getProduct().getId(), List.of())));
@@ -148,14 +148,14 @@ public class GroupBuyService {
 
     @Transactional(readOnly = true)
     public GroupBuyResponse getPublished(Long id) {
-        GroupBuy groupBuy = groupBuys.findPublishedById(id, GroupBuyStatus.DRAFT, GroupBuyStatus.SCHEDULED)
+        GroupBuy groupBuy = groupBuys.findPublishedById(id, GroupBuyStatus.DRAFT)
                 .orElseThrow(GroupBuyNotFoundException::new);
         return response(groupBuy);
     }
 
     @Transactional(readOnly = true)
     public ProductImageData publicImage(Long id, Long imageId) {
-        GroupBuy groupBuy = groupBuys.findPublishedById(id, GroupBuyStatus.DRAFT, GroupBuyStatus.SCHEDULED)
+        GroupBuy groupBuy = groupBuys.findPublishedById(id, GroupBuyStatus.DRAFT)
                 .orElseThrow(GroupBuyNotFoundException::new);
         ProductImage image = images.findByIdAndProductId(imageId, groupBuy.getProduct().getId())
                 .orElseThrow(GroupBuyNotFoundException::new);

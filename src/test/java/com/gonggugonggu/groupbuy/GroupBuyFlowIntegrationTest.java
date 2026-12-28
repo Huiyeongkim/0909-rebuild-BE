@@ -84,8 +84,23 @@ class GroupBuyFlowIntegrationTest {
         mvc.perform(post("/operator/group-buys/{id}/schedule", groupBuyId).session(owner.session())
                 .header("X-CSRF-TOKEN", owner.token()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("SCHEDULED"));
-        mvc.perform(get("/group-buys/{id}", groupBuyId)).andExpect(status().isNotFound());
-        mvc.perform(get("/group-buys").param("status", "SCHEDULED")).andExpect(status().isBadRequest());
+        mvc.perform(get("/group-buys/{id}", groupBuyId)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SCHEDULED"));
+        mvc.perform(get("/group-buys").param("status", "SCHEDULED").param("productId", Long.toString(productId)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].id").value(groupBuyId));
+        mvc.perform(get("/group-buys/{id}/images/{imageId}", groupBuyId, imageId))
+                .andExpect(status().isOk()).andExpect(content().bytes(png));
+        Client buyer = signupAndLogin(false);
+        mvc.perform(post("/group-buys/{id}/orders", groupBuyId).session(buyer.session())
+                        .header("X-CSRF-TOKEN", buyer.token()).header("X-Idempotency-Key", "scheduled-order")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"quantity\":1,\"pointAmount\":0,\"addressId\":1}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ORDER_CONFLICT"))
+                .andExpect(result -> assertThat(result.getResolvedException())
+                        .hasMessage("모집 중인 공동구매가 아닙니다."));
+        assertThat(jdbc.queryForObject("SELECT reserved_quantity FROM group_buys WHERE id = ?",
+                Integer.class, groupBuyId)).isZero();
         mvc.perform(delete("/operator/products/{id}", productId).session(owner.session())
                 .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isConflict());
         mvc.perform(delete("/operator/products/{id}/images/{imageId}", productId, imageId)
@@ -341,25 +356,27 @@ class GroupBuyFlowIntegrationTest {
         jdbc.update("UPDATE group_buys SET ends_at = ? WHERE id = ?",
                 LocalDateTime.ofInstant(Instant.now().minusSeconds(60), ZoneOffset.UTC), expiredOpen);
         historyFixture(owner, productId, "DRAFT", 6);
-        historyFixture(owner, productId, "SCHEDULED", 7);
+        long scheduled = historyFixture(owner, productId, "SCHEDULED", 7);
         historyFixture(owner, otherProductId, "OPEN", 8);
         entityManager.clear();
 
         String product = Long.toString(productId);
         mvc.perform(get("/group-buys").param("productId", product).param("size", "2"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalElements").value(6))
-                .andExpect(jsonPath("$.totalPages").value(3))
+                .andExpect(jsonPath("$.totalElements").value(7))
+                .andExpect(jsonPath("$.totalPages").value(4))
                 .andExpect(jsonPath("$.content[0].id").value(secondOpen))
                 .andExpect(jsonPath("$.content[1].id").value(open));
         mvc.perform(get("/group-buys").param("productId", product).param("size", "2").param("page", "1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[0].id").value(expiredOpen))
-                .andExpect(jsonPath("$.content[1].id").value(closing));
+                .andExpect(jsonPath("$.content[0].id").value(scheduled))
+                .andExpect(jsonPath("$.content[1].id").value(expiredOpen));
         mvc.perform(get("/group-buys").param("productId", product).param("size", "2").param("page", "2"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[0].id").value(failed))
-                .andExpect(jsonPath("$.content[1].id").value(succeeded));
+                .andExpect(jsonPath("$.content[0].id").value(closing))
+                .andExpect(jsonPath("$.content[1].id").value(failed));
+        mvc.perform(get("/group-buys").param("productId", product).param("size", "2").param("page", "3"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content[0].id").value(succeeded));
         mvc.perform(get("/group-buys").param("productId", product).param("status", "SUCCEEDED")
                         .param("q", "이력"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
@@ -371,14 +388,29 @@ class GroupBuyFlowIntegrationTest {
         for (String invalid : new String[]{"0", "-1", "abc"}) {
             mvc.perform(get("/group-buys").param("productId", invalid)).andExpect(status().isBadRequest());
         }
-        for (String privateStatus : new String[]{"DRAFT", "SCHEDULED"}) {
-            mvc.perform(get("/group-buys").param("productId", product).param("status", privateStatus))
-                    .andExpect(status().isBadRequest());
-        }
+        mvc.perform(get("/group-buys").param("status", "DRAFT")).andExpect(status().isBadRequest());
+        mvc.perform(get("/group-buys").param("phase", "UNKNOWN")).andExpect(status().isBadRequest());
+        mvc.perform(get("/group-buys").param("productId", product).param("phase", "ONGOING"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(2))
+                .andExpect(jsonPath("$.content[0].id").value(secondOpen));
+        mvc.perform(get("/group-buys").param("productId", product).param("phase", "UPCOMING"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(scheduled));
+        mvc.perform(get("/group-buys").param("productId", product).param("phase", "CLOSED")
+                        .param("q", "이력").param("size", "2").param("page", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(4))
+                .andExpect(jsonPath("$.totalPages").value(2))
+                .andExpect(jsonPath("$.content[0].id").value(failed))
+                .andExpect(jsonPath("$.content[1].id").value(succeeded));
+        mvc.perform(get("/group-buys").param("productId", product).param("phase", "CLOSED").param("status", "OPEN"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(expiredOpen));
+        mvc.perform(get("/group-buys").param("productId", product).param("phase", "UPCOMING").param("q", "없는 제목"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
         // Without a product filter, existing latest-first search ordering is preserved.
         mvc.perform(get("/group-buys").param("q", "이력-" + productId + "-"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(6))
-                .andExpect(jsonPath("$.content[0].id").value(expiredOpen));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(7))
+                .andExpect(jsonPath("$.content[0].id").value(scheduled));
     }
 
     private long historyFixture(Client owner, long productId, String status, int day) throws Exception {
