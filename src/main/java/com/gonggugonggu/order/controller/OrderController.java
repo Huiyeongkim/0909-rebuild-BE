@@ -3,9 +3,9 @@ package com.gonggugonggu.order.controller;
 import com.gonggugonggu.order.dto.OrderRequest;
 import com.gonggugonggu.order.dto.OrderResponse;
 import com.gonggugonggu.order.dto.OrderReturnReasonRequest;
+import com.gonggugonggu.order.service.OrderCancellationService;
 import com.gonggugonggu.order.service.OrderReturnService;
 import com.gonggugonggu.order.service.OrderService;
-import com.gonggugonggu.order.service.OrderCancellationService;
 import com.gonggugonggu.payment.TossConfirmationRequest;
 import com.gonggugonggu.payment.TossConfirmationService;
 import jakarta.validation.Valid;
@@ -43,6 +43,13 @@ public class OrderController {
                                                 @Valid @RequestBody OrderRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(service.create(authentication.getName(), groupBuyId, key, request));
+    }
+
+    @PostMapping("/products/{productId}/orders")
+    public ResponseEntity<OrderResponse> createDirect(Authentication authentication, @PathVariable Long productId,
+            @RequestHeader("X-Idempotency-Key") String key, @Valid @RequestBody OrderRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(service.createDirect(authentication.getName(), productId, key, request));
     }
 
     @GetMapping("/me/orders")

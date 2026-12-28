@@ -1,13 +1,12 @@
 package com.gonggugonggu.payment;
 
-import com.gonggugonggu.groupbuy.domain.GroupBuy;
-import com.gonggugonggu.groupbuy.repository.GroupBuyRepository;
 import com.gonggugonggu.member.domain.Member;
 import com.gonggugonggu.member.repository.MemberRepository;
 import com.gonggugonggu.order.domain.Order;
 import com.gonggugonggu.order.domain.OrderStatus;
 import com.gonggugonggu.order.dto.OrderResponse;
 import com.gonggugonggu.order.repository.OrderRepository;
+import com.gonggugonggu.order.service.OrderInventory;
 import com.gonggugonggu.order.service.OrderNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,16 +20,16 @@ import java.util.HexFormat;
 @Service
 public class TossConfirmationService {
     private final OrderRepository orders;
-    private final GroupBuyRepository groupBuys;
+    private final OrderInventory inventory;
     private final MemberRepository members;
     private final TossGateway toss;
     private final OrderPaymentSettlement settlement;
 
-    public TossConfirmationService(OrderRepository orders, GroupBuyRepository groupBuys,
+    public TossConfirmationService(OrderRepository orders, OrderInventory inventory,
                                    MemberRepository members, TossGateway toss,
                                    OrderPaymentSettlement settlement) {
         this.orders = orders;
-        this.groupBuys = groupBuys;
+        this.inventory = inventory;
         this.members = members;
         this.toss = toss;
         this.settlement = settlement;
@@ -41,10 +40,8 @@ public class TossConfirmationService {
         if (request.paymentKey().length() > 200 || request.amount() <= 0) {
             throw new IllegalArgumentException("Toss 결제 정보가 올바르지 않습니다.");
         }
-        Long groupBuyId = orders.findGroupBuyIdByIdAndMemberEmail(orderId, email)
-                .orElseThrow(OrderNotFoundException::new);
-        GroupBuy groupBuy = groupBuys.findWithLockById(groupBuyId).orElseThrow();
-        Order order = orders.findWithLockById(orderId).orElseThrow(OrderNotFoundException::new);
+        Order candidate = orders.findByIdAndMemberEmail(orderId, email).orElseThrow(OrderNotFoundException::new);
+        Order order = inventory.lock(candidate);
         if (!order.getTossOrderId().equals(request.tossOrderId())
                 || order.getTossAmount() != request.amount()) {
             throw new IllegalArgumentException("결제 금액이나 주문번호가 일치하지 않습니다.");
@@ -70,7 +67,7 @@ public class TossConfirmationService {
             throw new TossPaymentException("Toss 결제 키가 일치하지 않습니다.");
         }
         Member member = members.findWithLockByEmail(email).orElseThrow();
-        settlement.settle(groupBuy, order, member, payment);
+        settlement.settle(order, member, payment);
         orders.flush();
         return OrderResponse.from(order);
     }

@@ -319,6 +319,9 @@ class TossConfirmationIntegrationTest {
                 .isEqualTo(OrderStatus.PAID);
         assertThat(groupBuys.findById(pending.groupBuyId()).orElseThrow().getPaidQuantity()).isEqualTo(1);
         assertThat(toss.confirmCalls).isZero();
+        Product stock = products.findById(pending.order().productId()).orElseThrow();
+        assertThat(stock.getStockQuantity()).isEqualTo(1);
+        assertThat(stock.getReservedQuantity()).isZero();
     }
 
     @Test
@@ -358,6 +361,9 @@ class TossConfirmationIntegrationTest {
         assertThat(groupBuys.findById(pending.groupBuyId()).orElseThrow().getFinalPaidQuantity())
                 .isEqualTo(1);
         assertThat(orders.findById(pending.order().id()).orElseThrow().getShipmentStatus()).isNull();
+        Product stock = products.findById(pending.order().productId()).orElseThrow();
+        assertThat(stock.getStockQuantity()).isEqualTo(2);
+        assertThat(stock.getReservedQuantity()).isZero();
     }
 
     @Test
@@ -490,6 +496,9 @@ class TossConfirmationIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT amount FROM point_transactions WHERE event_key = ?",
                 Long.class, "purchase-reward-reversal:" + orderId)).isEqualTo(-90);
         assertThat(toss.cancelCalls).isEqualTo(1);
+        Product stock = products.findById(pending.order().productId()).orElseThrow();
+        assertThat(stock.getStockQuantity()).isEqualTo(2);
+        assertThat(stock.getReservedQuantity()).isZero();
     }
 
     @Test
@@ -535,6 +544,62 @@ class TossConfirmationIntegrationTest {
                 Long.class, "order-refund:" + pending.order().id())).isEqualTo(1);
     }
 
+    @Test
+    void directPaymentRecoveryShipsOnceAndCancellationRestoresBeforeRefund() {
+        Pending pending = pending(1000, 1, 10000, true);
+        var request = new TossConfirmationRequest("direct-timeout", pending.order().tossOrderId(), 9000L);
+        Product paused = products.findById(pending.order().productId()).orElseThrow();
+        paused.configureSale(12000, 2, false, true, Instant.now());
+        products.saveAndFlush(paused);
+        toss.timeoutAfterConfirm = true;
+        assertThatThrownBy(() -> confirmation.confirm(pending.email(), pending.order().id(), request))
+                .isInstanceOf(TossUnavailableException.class);
+        toss.timeoutAfterConfirm = false;
+        expiry.expire(pending.order().id(), Instant.now().plusSeconds(601));
+        OrderResponse paid = confirmation.confirm(pending.email(), pending.order().id(), request);
+        assertThat(paid.shipmentStatus()).isEqualTo(ShipmentStatus.REQUESTED);
+        assertThat(paid.groupBuyId()).isNull();
+        assertThat(paid.unitPrice()).isEqualTo(10000);
+        assertThat(toss.confirmCalls).isEqualTo(1);
+        assertThat(products.findById(paid.productId()).orElseThrow().getStockQuantity()).isEqualTo(1);
+        assertThat(groupBuys.findById(pending.groupBuyId()).orElseThrow().getPaidQuantity()).isZero();
+        cancellation.request(pending.email(), paid.id());
+        assertThat(products.findById(paid.productId()).orElseThrow().getStockQuantity()).isEqualTo(2);
+        assertThat(checkout.getMine(pending.email(), paid.id()).shipmentStatus()).isEqualTo(ShipmentStatus.CANCELLED);
+        toss.timeoutAfterCancel = true;
+        assertThatThrownBy(() -> cancellation.retry(paid.id())).isInstanceOf(TossUnavailableException.class);
+        toss.timeoutAfterCancel = false;
+        cancellation.retry(paid.id());
+        cancellation.retry(paid.id());
+        assertThat(checkout.getMine(pending.email(), paid.id()).status()).isEqualTo(OrderStatus.CANCELLED);
+        assertThat(products.findById(paid.productId()).orElseThrow().getStockQuantity()).isEqualTo(2);
+        assertThat(members.findByEmail(pending.email()).orElseThrow().getPointBalance()).isEqualTo(3000);
+        assertThat(toss.cancelCalls).isEqualTo(1);
+    }
+
+    @Test
+    void directDeliveryReturnUsesSharedRewardAndRefund() throws Exception {
+        Pending pending = pending(1000, 1, 10000, true);
+        var paid = confirmation.confirm(pending.email(), pending.order().id(),
+                new TossConfirmationRequest("direct-return", pending.order().tossOrderId(), 9000L));
+        Instant after = Instant.now().plusSeconds(61);
+        shipping.advance(paid.id(), after);
+        shipping.advance(paid.id(), after);
+        shipping.advance(paid.id(), after);
+        assertThat(members.findByEmail(pending.email()).orElseThrow().getPointBalance()).isEqualTo(2090);
+        assertThatThrownBy(() -> cancellation.request(pending.email(), paid.id())).isInstanceOf(IllegalStateException.class);
+        returns.request(pending.email(), paid.id(), "불량");
+        assertThatThrownBy(() -> returns.approve("other@example.com", null, paid.id())).isInstanceOf(OrderNotFoundException.class);
+        returns.approve(operatorEmail(pending.groupBuyId()), null, paid.id());
+        assertThat(products.findById(paid.productId()).orElseThrow().getStockQuantity()).isEqualTo(2);
+        cancellation.retry(paid.id());
+        cancellation.retry(paid.id());
+        assertThat(checkout.getMine(pending.email(), paid.id()).returnStatus()).isEqualTo(OrderReturnStatus.REFUNDED);
+        assertThat(members.findByEmail(pending.email()).orElseThrow().getPointBalance()).isEqualTo(3000);
+        mvc.perform(get("/operator/direct-orders/refund-exclusions").with(user(operatorEmail(pending.groupBuyId())).roles("OPERATOR")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
+    }
+
     private String operatorEmail(Long groupBuyId) {
         return jdbc.queryForObject("SELECT m.email FROM members m "
                 + "JOIN products p ON p.owner_id = m.id "
@@ -551,6 +616,10 @@ class TossConfirmationIntegrationTest {
     }
 
     private Pending pending(long pointAmount, int targetQuantity, long unitPrice) {
+        return pending(pointAmount, targetQuantity, unitPrice, false);
+    }
+
+    private Pending pending(long pointAmount, int targetQuantity, long unitPrice, boolean direct) {
         String email = "toss-" + UUID.randomUUID() + "@example.com";
         Member member = Member.register(email, "test-hash");
         member = members.saveAndFlush(member);
@@ -560,15 +629,22 @@ class TossConfirmationIntegrationTest {
                 "operator-" + UUID.randomUUID() + "@example.com", "test-hash"));
         operator.approveOperator();
         members.saveAndFlush(operator);
-        Product product = products.saveAndFlush(Product.create(operator, "컵", "설명", "생활", 15000));
+        Product product = Product.create(operator, "컵", "설명", "생활", 15000);
+        product.configureStock(2);
+        product = products.saveAndFlush(product);
         GroupBuy groupBuy = GroupBuy.draft(product, "컵 공동구매", unitPrice, targetQuantity, 2,
                 Instant.now().minusSeconds(60), Instant.now().plusSeconds(3600));
         groupBuy.open(Instant.now(), true);
         groupBuy = groupBuys.saveAndFlush(groupBuy);
         MemberAddress address = addresses.saveAndFlush(MemberAddress.create(member, "구매자",
                 "01012345678", "12345", "서울시", null, true));
-        OrderResponse order = checkout.create(email, groupBuy.getId(), UUID.randomUUID().toString(),
-                new OrderRequest(1, pointAmount, address.getId()));
+        if (direct) {
+            product.configureSale(unitPrice, 2, true, true, Instant.now());
+            products.saveAndFlush(product);
+        }
+        OrderResponse order = direct
+                ? checkout.createDirect(email, product.getId(), UUID.randomUUID().toString(), new OrderRequest(1, pointAmount, address.getId()))
+                : checkout.create(email, groupBuy.getId(), UUID.randomUUID().toString(), new OrderRequest(1, pointAmount, address.getId()));
         return new Pending(email, groupBuy.getId(), order);
     }
 

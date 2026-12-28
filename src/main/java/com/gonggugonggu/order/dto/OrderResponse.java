@@ -1,15 +1,16 @@
 package com.gonggugonggu.order.dto;
 
-import com.gonggugonggu.order.domain.Order;
 import com.gonggugonggu.order.domain.CancellationReason;
-import com.gonggugonggu.order.domain.OrderStatus;
+import com.gonggugonggu.order.domain.Order;
 import com.gonggugonggu.order.domain.OrderReturnStatus;
+import com.gonggugonggu.order.domain.OrderStatus;
+import com.gonggugonggu.order.domain.OrderType;
 import com.gonggugonggu.order.domain.PaymentStatus;
 import com.gonggugonggu.order.domain.ShipmentStatus;
 
 import java.time.Instant;
 
-public record OrderResponse(Long id, Long groupBuyId, String productName, String productThumbnailUrl,
+public record OrderResponse(Long id, Long groupBuyId, Long productId, OrderType orderType, String productName, String productThumbnailUrl,
                             long unitPrice, int quantity, long totalPrice, long pointAmount,
                             long tossAmount, String tossOrderId, OrderStatus status,
                             PaymentStatus paymentStatus, Instant paymentExpiresAt, boolean cancellable,
@@ -22,9 +23,9 @@ public record OrderResponse(Long id, Long groupBuyId, String productName, String
                             ShippingAddressResponse shippingAddress, Instant createdAt, Instant updatedAt) {
     public static OrderResponse from(Order order) {
         String thumbnailUrl = order.getThumbnailImageId() == null ? null
-                : "/group-buys/" + order.getGroupBuy().getId()
-                + "/images/" + order.getThumbnailImageId();
-        return new OrderResponse(order.getId(), order.getGroupBuy().getId(), order.getProductName(),
+                : order.isDirect() ? "/products/" + order.getProduct().getId() + "/images/" + order.getThumbnailImageId()
+                : "/group-buys/" + order.groupBuyId() + "/images/" + order.getThumbnailImageId();
+        return new OrderResponse(order.getId(), order.groupBuyId(), order.getProduct().getId(), order.getOrderType(), order.getProductName(),
                 thumbnailUrl, order.getUnitPrice(), order.getQuantity(), order.getTotalPrice(),
                 order.getPointAmount(), order.getTossAmount(), order.getTossOrderId(),
                 order.getStatus(), order.getPaymentStatus(), order.getPaymentExpiresAt(),

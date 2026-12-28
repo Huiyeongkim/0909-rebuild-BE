@@ -2,9 +2,11 @@ package com.gonggugonggu.product.controller;
 
 import com.gonggugonggu.product.domain.ProductImageKind;
 import com.gonggugonggu.product.dto.ProductImageData;
+import com.gonggugonggu.product.dto.ProductInventoryRequest;
 import com.gonggugonggu.product.dto.ProductImageResponse;
 import com.gonggugonggu.product.dto.ProductRequest;
 import com.gonggugonggu.product.dto.ProductResponse;
+import com.gonggugonggu.product.dto.ProductSaleRequest;
 import com.gonggugonggu.product.dto.ProductUpdateRequest;
 import com.gonggugonggu.product.service.ProductService;
 import jakarta.validation.Valid;
@@ -56,6 +58,18 @@ public class ProductController {
     public ProductResponse update(Authentication authentication, @PathVariable Long productId,
                                   @RequestBody ProductUpdateRequest request) {
         return service.update(authentication.getName(), productId, request);
+    }
+
+    @PatchMapping("/{productId}/inventory")
+    public ProductResponse configureStock(Authentication authentication, @PathVariable Long productId,
+            @Valid @RequestBody ProductInventoryRequest request) {
+        return service.configureStock(authentication.getName(), productId, request.stockQuantity());
+    }
+
+    @PatchMapping("/{productId}/sale")
+    public ProductResponse configureSale(Authentication authentication, @PathVariable Long productId,
+            @Valid @RequestBody ProductSaleRequest request) {
+        return service.configureSale(authentication.getName(), productId, request);
     }
 
     @DeleteMapping("/{productId}")

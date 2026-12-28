@@ -10,7 +10,7 @@ import java.util.List;
 
 public record GroupBuyResponse(Long id, Long productId, String productName, String productDescription,
                                String category, String title, long unitPrice, int targetQuantity,
-                               int maxQuantity, int paidQuantity, Integer finalPaidQuantity,
+                               int maxQuantity, int paidQuantity, Integer finalPaidQuantity, int availableQuantity,
                                Instant startsAt, Instant endsAt, GroupBuyStatus status,
                                String thumbnailUrl, List<String> detailImageUrls,
                                Instant createdAt, Instant updatedAt) {
@@ -24,7 +24,9 @@ public record GroupBuyResponse(Long id, Long productId, String productName, Stri
                 groupBuy.getProduct().getName(), groupBuy.getProduct().getDescription(),
                 groupBuy.getProduct().getCategory(), groupBuy.getTitle(), groupBuy.getUnitPrice(),
                 groupBuy.getTargetQuantity(), groupBuy.getMaxQuantity(), groupBuy.getPaidQuantity(),
-                groupBuy.getFinalPaidQuantity(), groupBuy.getStartsAt(), groupBuy.getEndsAt(),
+                groupBuy.getFinalPaidQuantity(), Math.max(0, Math.min(groupBuy.getProduct().availableQuantity(),
+                        groupBuy.getMaxQuantity() - groupBuy.getPaidQuantity() - groupBuy.getReservedQuantity())),
+                groupBuy.getStartsAt(), groupBuy.getEndsAt(),
                 groupBuy.getStatus(), thumbnailUrl, detailImageUrls,
                 groupBuy.getCreatedAt(), groupBuy.getUpdatedAt());
     }

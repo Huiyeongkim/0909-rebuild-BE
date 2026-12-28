@@ -26,7 +26,7 @@ public class NotificationService {
 
     public void paymentConfirmed(GroupBuy groupBuy, Order order, int previousPaidQuantity) {
         notifications.save(OperatorNotification.orderPaid(order));
-        if (groupBuy.getStatus() == GroupBuyStatus.OPEN
+        if (groupBuy != null && groupBuy.getStatus() == GroupBuyStatus.OPEN
                 && previousPaidQuantity < groupBuy.getTargetQuantity()
                 && groupBuy.getPaidQuantity() >= groupBuy.getTargetQuantity()
                 && !notifications.existsByEventKey("TARGET_REACHED-" + groupBuy.getId())) {

@@ -182,3 +182,31 @@ Toss 승인·취소 요청의 `429 Too Many Requests`는 결제 거절이 아닌
 
 - 배송지 보존 기간.
 - 응답 스키마, 페이지네이션, 오류 코드와 HTTP 상태 코드.
+
+## 일반 판매와 공통 주문 API
+
+기존 공동구매 경로는 유지한다. 다음 일반 판매 경로를 추가한다.
+
+| API | 동작 |
+| --- | --- |
+| `GET /products?page=0&size=20` | 일반 판매 공개 이력이 있고 보관되지 않은 상품 페이지; 판매 중지·품절도 상태와 함께 반환 |
+| `GET /products/{productId}` | 일반 상품 상세; 미공개·보관 상품은 404 |
+| `GET /products/{productId}/images/{imageId}` | 일반 판매 공개 이력과 이미지 소속 확인; 보관 후에도 기존 이미지 제공 |
+| `PATCH /operator/products/{productId}/inventory` | 본인 상품의 공통 `stockQuantity`(필수, 0 이상·두 유형 확보 수량 이상) 설정; 일반 판매가·판매 여부와 독립 |
+| `PATCH /operator/products/{productId}/sale` | 본인 상품의 `salePrice`(양수), `saleEnabled`(boolean) 필수; `stockQuantity`(0 이상·공통 확보 수량 이상)는 선택, 생략하면 기존 재고 유지 |
+| `POST /products/{productId}/orders` | 공구 주문과 동일한 `quantity`, `pointAmount`, `addressId`, `X-Idempotency-Key`; 성공 201 |
+| `GET /operator/direct-orders` | 본인 상품의 일반 주문 검색; `orderId`, `status`, `page`, `size` |
+| `GET /operator/direct-orders/settlement-candidates` | 일반 주문 정산 예상 후보; page/size |
+| `GET /operator/direct-orders/refund-exclusions` | 일반 주문 환불 완료 제외 내역; page/size |
+| `POST /operator/direct-orders/{orderId}/return/approval` | 일반 주문 반품 승인 |
+| `POST /operator/direct-orders/{orderId}/return/rejection` | 일반 주문 반품 반려; reason 필수 |
+
+상품 응답에 `salePrice`(미설정 null), `saleEnabled`, `stockQuantity`, `reservedQuantity`, `salePublishedAt`(최초 일반 판매 시각)을 추가한다. `stockQuantity`는 일반 구매와 공동구매의 확보 수량을 포함한 공통 남은 판매 재고다. `reservedQuantity`는 두 유형의 결제 대기 수량 합계다. 일반 판매가는 정가와 독립적이다. 최초 판매 시작에는 대표 이미지가 필요하다. 판매 설정은 공개 후에도 변경할 수 있지만 상품 기본 정보·이미지는 고정한다.
+
+주문·정산·환불 제외·관리자 복구 응답에 `productId`, `orderType=GROUP_BUY|DIRECT`를 추가한다. `groupBuyId`는 일반 주문에서 null이다. 알림 응답에도 `productId`를 추가하고 일반 주문 결제 알림의 `groupBuyId`는 null이다. `TARGET_REACHED`는 공구만 생성한다.
+
+`GET /me/orders`, `GET /orders/{orderId}`, Toss 승인, 취소, 고객 반품 신청은 기존 공통 경로를 사용한다. 주문 생성 멱등키는 회원의 두 구매 유형에 걸쳐 유일하다. 동일 키로 다른 유형·상품·공구·수량·포인트·배송지를 요청하면 409다. 판매 중지·품절·재고 부족은 409, 입력 오류는 400, 다른 운영자의 상품 설정과 주문 접근은 404다. 일반 주문도 CSRF와 로그인 검증을 적용한다. 일반 상품 목록·상세·공개 이미지 GET은 비로그인 접근 가능하다.
+
+기존 주문은 마이그레이션으로 GROUP_BUY 유형과 연결 상품을 채운다. 기존 공구·이미지·주문 식별자 및 구매 당시 금액은 바뀌지 않는다. 일반 구매의 배송은 결제 확정 직후 REQUESTED, 공구 배송은 SUCCEEDED 이후 REQUESTED다. 취소·환불 응답과 복구 정책은 공통이다.
+
+공구 목록·상세 응답의 `availableQuantity`는 상품 가용 재고와 공구 잔여 한도 중 작은 값(0 이상)이다. 모집 상태·기간 조건은 별도로 적용한다. 일반 판매가 미설정이거나 일반 판매 중지 상태여도 공구는 상품 재고와 공구 조건을 충족하면 구매할 수 있다. 목표·최대 수량 필드와 기존 주문 API 경로는 유지한다. 재고 설정은 소유자·CSRF를 검사하고, 확보 수량 미만·음수·누락 입력은 400, 타인 상품은 404다.

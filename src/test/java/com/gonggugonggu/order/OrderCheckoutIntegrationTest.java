@@ -296,6 +296,8 @@ class OrderCheckoutIntegrationTest {
         }
         assertThat(jdbc.queryForObject("SELECT paid_quantity FROM group_buys WHERE id = ?",
                 Integer.class, groupBuyId)).isZero();
+        assertThat(jdbc.queryForObject("SELECT p.stock_quantity FROM products p JOIN group_buys g ON g.product_id = p.id WHERE g.id = ?",
+                Integer.class, groupBuyId)).isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions WHERE event_key IN (?, ?)",
                 Integer.class, "order-refund:" + firstOrderId, "order-refund:" + secondOrderId)).isEqualTo(2);
     }
@@ -343,6 +345,8 @@ class OrderCheckoutIntegrationTest {
                 Long.class, buyer.email())).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions WHERE event_key = ?",
                 Integer.class, "order-refund:" + orderId)).isZero();
+        assertThat(jdbc.queryForObject("SELECT p.stock_quantity FROM products p JOIN group_buys g ON g.product_id = p.id WHERE g.id = ?",
+                Integer.class, groupBuyId)).isEqualTo(1);
     }
 
     @Test
@@ -613,6 +617,209 @@ class OrderCheckoutIntegrationTest {
                 Long.class, buyer.email())).isEqualTo(1000);
     }
 
+    @Test
+    void directCheckoutUsesSharedOrdersWithoutChangingGroupParticipation() throws Exception {
+        Client operator = client(true);
+        Client buyer = client(false);
+        Client other = client(true);
+        long groupId = openGroupBuy(operator, 1000);
+        long productId = jdbc.queryForObject("SELECT product_id FROM group_buys WHERE id = ?", Long.class, groupId);
+        String path = "/operator/products/" + productId + "/sale";
+        String sale = "{\"salePrice\":1000,\"stockQuantity\":2,\"saleEnabled\":true}";
+        mvc.perform(patch(path).session(operator.session()).contentType(MediaType.APPLICATION_JSON).content(sale))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch(path).session(other.session()).header("X-CSRF-TOKEN", other.token())
+                .contentType(MediaType.APPLICATION_JSON).content(sale)).andExpect(status().isNotFound());
+        mvc.perform(patch(path).session(operator.session()).header("X-CSRF-TOKEN", operator.token())
+                .contentType(MediaType.APPLICATION_JSON).content(sale)).andExpect(status().isOk());
+        mvc.perform(get("/products/" + productId)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.salePrice").value(1000));
+        long addressId = address(buyer);
+        String key = UUID.randomUUID().toString();
+        String body = json.writeValueAsString(Map.of("quantity", 1, "pointAmount", 1000, "addressId", addressId));
+        long orderId = id(mvc.perform(post("/products/{id}/orders", productId).session(buyer.session())
+                .header("X-CSRF-TOKEN", buyer.token()).header("X-Idempotency-Key", key)
+                .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.orderType").value("DIRECT"))
+                .andExpect(jsonPath("$.groupBuyId").isEmpty()).andExpect(jsonPath("$.productId").value(productId))
+                .andExpect(jsonPath("$.shipmentStatus").value("REQUESTED")).andReturn());
+        assertThat(orders.createDirect(buyer.email(), productId, key, new OrderRequest(1, 1000L, addressId)).id()).isEqualTo(orderId);
+        assertThatThrownBy(() -> orders.create(buyer.email(), groupId, key, new OrderRequest(1, 1000L, addressId)))
+                .isInstanceOf(IllegalStateException.class);
+        mvc.perform(get("/operator/direct-orders").session(operator.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
+        mvc.perform(get("/operator/direct-orders").session(other.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+        mvc.perform(get("/operator/notifications").session(operator.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.notifications.content[0].productId").value(productId))
+                .andExpect(jsonPath("$.notifications.content[0].groupBuyId").isEmpty());
+        cancellation.request(buyer.email(), orderId);
+        cancellation.request(buyer.email(), orderId);
+        assertThat(jdbc.queryForObject("SELECT stock_quantity FROM products WHERE id = ?", Integer.class, productId)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT paid_quantity FROM group_buys WHERE id = ?", Integer.class, groupId)).isZero();
+        mvc.perform(get("/operator/direct-orders/refund-exclusions").session(operator.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(1));
+        mvc.perform(get("/operator/direct-orders/settlement-candidates").session(operator.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElements").value(0));
+    }
+
+    @Test
+    void directReservationsRejectOversellingAndReleaseExactlyOnce() throws Exception {
+        Client operator = client(true);
+        Client buyer = client(false);
+        long groupId = openGroupBuy(operator, 10000);
+        long productId = jdbc.queryForObject("SELECT product_id FROM group_buys WHERE id = ?", Long.class, groupId);
+        mvc.perform(patch("/operator/products/{id}/sale", productId).session(operator.session())
+                .header("X-CSRF-TOKEN", operator.token()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"salePrice\":10000,\"stockQuantity\":1,\"saleEnabled\":true}"))
+                .andExpect(status().isOk());
+        long addressId = address(buyer);
+        var start = new CountDownLatch(1);
+        java.util.List<Long> ids;
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<Long> attempt = () -> {
+                start.await();
+                try { return orders.createDirect(buyer.email(), productId, UUID.randomUUID().toString(),
+                        new OrderRequest(1, 1000L, addressId)).id(); }
+                catch (IllegalStateException soldOut) { return null; }
+            };
+            var first = pool.submit(attempt);
+            var second = pool.submit(attempt);
+            start.countDown();
+            ids = java.util.stream.Stream.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS))
+                    .filter(java.util.Objects::nonNull).toList();
+        }
+        assertThat(ids).hasSize(1);
+        mvc.perform(patch("/operator/products/{id}/sale", productId).session(operator.session())
+                .header("X-CSRF-TOKEN", operator.token()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"salePrice\":20000,\"stockQuantity\":0,\"saleEnabled\":false}"))
+                .andExpect(status().isBadRequest());
+        expiry.expire(ids.getFirst(), Instant.now().plusSeconds(601));
+        expiry.expire(ids.getFirst(), Instant.now().plusSeconds(602));
+        assertThat(jdbc.queryForObject("SELECT reserved_quantity FROM products WHERE id = ?", Integer.class, productId)).isZero();
+        assertThat(jdbc.queryForObject("SELECT stock_quantity FROM products WHERE id = ?", Integer.class, productId)).isEqualTo(1);
+        long paid = orders.createDirect(buyer.email(), productId, UUID.randomUUID().toString(),
+                new OrderRequest(1, 0L, addressId)).id();
+        cancellation.request(buyer.email(), paid);
+        assertThat(jdbc.queryForObject("SELECT reserved_quantity FROM products WHERE id = ?", Integer.class, productId)).isZero();
+    }
+
+    @Test
+    void concurrentDirectCancellationsRestoreStockOnce() throws Exception {
+        Client operator = client(true);
+        Client buyer = client(false);
+        long groupId = openGroupBuy(operator, 1000);
+        long productId = jdbc.queryForObject("SELECT product_id FROM group_buys WHERE id = ?", Long.class, groupId);
+        mvc.perform(patch("/operator/products/{id}/sale", productId).session(operator.session())
+                .header("X-CSRF-TOKEN", operator.token()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"salePrice\":1000,\"stockQuantity\":1,\"saleEnabled\":true}"))
+                .andExpect(status().isOk());
+        long orderId = orders.createDirect(buyer.email(), productId, UUID.randomUUID().toString(),
+                new OrderRequest(1, 1000L, address(buyer))).id();
+        var start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<OrderStatus> cancel = () -> { start.await(); return cancellation.request(buyer.email(), orderId).status(); };
+            var first = pool.submit(cancel); var second = pool.submit(cancel); start.countDown();
+            assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo(OrderStatus.CANCELLED);
+            assertThat(second.get(10, TimeUnit.SECONDS)).isEqualTo(OrderStatus.CANCELLED);
+        }
+        assertThat(jdbc.queryForObject("SELECT stock_quantity FROM products WHERE id = ?", Integer.class, productId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM point_transactions WHERE event_key = ?", Integer.class,
+                "order-refund:" + orderId)).isEqualTo(1);
+    }
+
+    @Test
+    void directAndMultipleGroupBuysCompeteForTheSameLastStock() throws Exception {
+        Client operator = client(true);
+        Client directBuyer = client(false);
+        Client groupBuyer = client(false);
+        Client anotherBuyer = client(false);
+        long firstGroup = openGroupBuy(operator, 1000);
+        long productId = jdbc.queryForObject("SELECT product_id FROM group_buys WHERE id = ?", Long.class, firstGroup);
+        long secondGroup = openGroupForProduct(operator, productId, 1000);
+        mvc.perform(patch("/operator/products/{id}/sale", productId).session(operator.session())
+                .header("X-CSRF-TOKEN", operator.token()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"salePrice\":1000,\"stockQuantity\":1,\"saleEnabled\":true}"))
+                .andExpect(status().isOk());
+        long directAddress = address(directBuyer), groupAddress = address(groupBuyer), anotherAddress = address(anotherBuyer);
+        var start = new CountDownLatch(1);
+        java.util.List<Long> created;
+        try (var pool = Executors.newFixedThreadPool(3)) {
+            var direct = pool.submit(() -> attemptSharedOrder(directBuyer, null, productId, directAddress, start));
+            var first = pool.submit(() -> attemptSharedOrder(groupBuyer, firstGroup, productId, groupAddress, start));
+            var second = pool.submit(() -> attemptSharedOrder(anotherBuyer, secondGroup, productId, anotherAddress, start));
+            start.countDown();
+            created = java.util.stream.Stream.of(direct.get(10, TimeUnit.SECONDS), first.get(10, TimeUnit.SECONDS),
+                    second.get(10, TimeUnit.SECONDS)).filter(java.util.Objects::nonNull).toList();
+        }
+        assertThat(created).hasSize(1);
+        assertThat(jdbc.queryForObject("SELECT reserved_quantity FROM products WHERE id = ?", Integer.class, productId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT SUM(reserved_quantity) FROM group_buys WHERE product_id = ?", Integer.class, productId))
+                .isEqualTo(jdbc.queryForObject("SELECT COUNT(*) FROM orders WHERE product_id = ? AND order_type = 'GROUP_BUY'", Integer.class, productId));
+        mvc.perform(get("/group-buys/{id}", firstGroup)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.availableQuantity").value(0));
+        expiry.expire(created.getFirst(), Instant.now().plusSeconds(601));
+        expiry.expire(created.getFirst(), Instant.now().plusSeconds(602));
+        assertThat(jdbc.queryForObject("SELECT stock_quantity FROM products WHERE id = ?", Integer.class, productId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT reserved_quantity FROM products WHERE id = ?", Integer.class, productId)).isZero();
+        assertThat(jdbc.queryForObject("SELECT SUM(reserved_quantity) FROM group_buys WHERE product_id = ?", Integer.class, productId)).isZero();
+    }
+
+    @Test
+    void groupOnlySalesUseStockWithoutDirectSalePriceAndKeepTheirOwnLimit() throws Exception {
+        Client operator = client(true), buyer = client(false), stranger = client(true);
+        long group = openGroupBuy(operator, 1000);
+        long productId = jdbc.queryForObject("SELECT product_id FROM group_buys WHERE id = ?", Long.class, group);
+        String path = "/operator/products/" + productId + "/inventory";
+        mvc.perform(patch(path).session(operator.session()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"stockQuantity\":5}")).andExpect(status().isForbidden());
+        mvc.perform(patch(path).session(stranger.session()).header("X-CSRF-TOKEN", stranger.token())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"stockQuantity\":5}")).andExpect(status().isNotFound());
+        mvc.perform(patch(path).session(operator.session()).header("X-CSRF-TOKEN", operator.token())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"stockQuantity\":5}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.salePrice").isEmpty())
+                .andExpect(jsonPath("$.saleEnabled").value(false));
+        long addressId = address(buyer);
+        var pending = orders.create(buyer.email(), group, UUID.randomUUID().toString(), new OrderRequest(2, 0L, addressId));
+        mvc.perform(patch(path).session(operator.session()).header("X-CSRF-TOKEN", operator.token())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"stockQuantity\":1}")).andExpect(status().isBadRequest());
+        assertThatThrownBy(() -> orders.create(buyer.email(), group, UUID.randomUUID().toString(), new OrderRequest(1, 0L, addressId)))
+                .isInstanceOf(IllegalStateException.class);
+        mvc.perform(get("/group-buys/{id}", group)).andExpect(status().isOk()).andExpect(jsonPath("$.availableQuantity").value(0));
+        cancellation.request(buyer.email(), pending.id());
+        cancellation.request(buyer.email(), pending.id());
+        assertThat(jdbc.queryForObject("SELECT reserved_quantity FROM products WHERE id = ?", Integer.class, productId)).isZero();
+        var paid = orders.create(buyer.email(), group, UUID.randomUUID().toString(), new OrderRequest(1, 1000L, addressId));
+        assertThat(jdbc.queryForObject("SELECT stock_quantity FROM products WHERE id = ?", Integer.class, productId)).isEqualTo(4);
+        cancellation.request(buyer.email(), paid.id());
+        cancellation.request(buyer.email(), paid.id());
+        assertThat(jdbc.queryForObject("SELECT stock_quantity FROM products WHERE id = ?", Integer.class, productId)).isEqualTo(5);
+        assertThat(jdbc.queryForObject("SELECT paid_quantity FROM group_buys WHERE id = ?", Integer.class, group)).isZero();
+        mvc.perform(get("/group-buys/{id}", group)).andExpect(status().isOk()).andExpect(jsonPath("$.targetQuantity").value(1))
+                .andExpect(jsonPath("$.maxQuantity").value(2)).andExpect(jsonPath("$.availableQuantity").value(2));
+        // Updating direct-sale settings alone must not overwrite shared stock.
+        mvc.perform(patch("/operator/products/{id}/sale", productId).session(operator.session())
+                .header("X-CSRF-TOKEN", operator.token()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"salePrice\":1000,\"saleEnabled\":true}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.stockQuantity").value(5));
+        var direct = orders.createDirect(buyer.email(), productId, UUID.randomUUID().toString(), new OrderRequest(1, 1000L, addressId));
+        assertThat(jdbc.queryForObject("SELECT stock_quantity FROM products WHERE id = ?", Integer.class, productId)).isEqualTo(4);
+        assertThat(jdbc.queryForObject("SELECT paid_quantity FROM group_buys WHERE id = ?", Integer.class, group)).isZero();
+        cancellation.request(buyer.email(), direct.id());
+    }
+
+    private Long attemptSharedOrder(Client buyer, Long groupId, long productId, long addressId, CountDownLatch start) throws Exception {
+        start.await();
+        try {
+            OrderRequest request = new OrderRequest(1, 0L, addressId);
+            return groupId == null
+                    ? orders.createDirect(buyer.email(), productId, UUID.randomUUID().toString(), request).id()
+                    : orders.create(buyer.email(), groupId, UUID.randomUUID().toString(), request).id();
+        } catch (IllegalStateException soldOut) {
+            return null;
+        }
+    }
+
     private int placeTwo(Client buyer, long groupBuyId, long addressId, CountDownLatch start) throws Exception {
         start.await();
         try {
@@ -629,12 +836,19 @@ class OrderCheckoutIntegrationTest {
                         .header("X-CSRF-TOKEN", operator.token()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"컵\",\"description\":\"컵 설명\",\"category\":\"생활\",\"regularPrice\":15000}"))
                 .andExpect(status().isCreated()).andReturn());
+        mvc.perform(patch("/operator/products/{id}/inventory", productId).session(operator.session())
+                .header("X-CSRF-TOKEN", operator.token()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"stockQuantity\":2}")).andExpect(status().isOk());
         byte[] png = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 1};
         mvc.perform(multipart("/operator/products/{id}/images", productId)
                         .file(new MockMultipartFile("file", "cup.png", "image/png", png))
                         .param("kind", "THUMBNAIL").session(operator.session())
                         .header("X-CSRF-TOKEN", operator.token()))
                 .andExpect(status().isCreated());
+        return openGroupForProduct(operator, productId, unitPrice);
+    }
+
+    private long openGroupForProduct(Client operator, long productId, int unitPrice) throws Exception {
         long groupBuyId = id(mvc.perform(post("/operator/group-buys").session(operator.session())
                         .header("X-CSRF-TOKEN", operator.token()).contentType(MediaType.APPLICATION_JSON)
                         .content(json.writeValueAsString(Map.of("productId", productId,

@@ -4,6 +4,7 @@ import com.gonggugonggu.common.entity.BaseEntity;
 import com.gonggugonggu.groupbuy.domain.GroupBuy;
 import com.gonggugonggu.member.domain.Member;
 import com.gonggugonggu.order.domain.Order;
+import com.gonggugonggu.product.domain.Product;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -41,9 +42,13 @@ public class OperatorNotification extends BaseEntity {
     @Column(nullable = false, length = 24)
     private NotificationType type;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "group_buy_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "group_buy_id")
     private GroupBuy groupBuy;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "product_id", nullable = false)
+    private Product product;
 
     @Column(name = "order_id")
     private Long orderId;
@@ -60,12 +65,13 @@ public class OperatorNotification extends BaseEntity {
     private Instant readAt;
 
     private OperatorNotification(Member recipient, String eventKey, NotificationType type,
-                                 GroupBuy groupBuy, Long orderId, Integer quantity,
+                                 GroupBuy groupBuy, Product product, Long orderId, Integer quantity,
                                  Integer paidQuantity, Integer targetQuantity) {
         this.recipient = recipient;
         this.eventKey = eventKey;
         this.type = type;
         this.groupBuy = groupBuy;
+        this.product = product;
         this.orderId = orderId;
         this.quantity = quantity;
         this.paidQuantity = paidQuantity;
@@ -73,15 +79,15 @@ public class OperatorNotification extends BaseEntity {
     }
 
     public static OperatorNotification orderPaid(Order order) {
-        return new OperatorNotification(order.getGroupBuy().getProduct().getOwner(),
+        return new OperatorNotification(order.getProduct().getOwner(),
                 "ORDER_PAID-" + order.getId(), NotificationType.ORDER_PAID, order.getGroupBuy(),
-                order.getId(), order.getQuantity(), null, null);
+                order.getProduct(), order.getId(), order.getQuantity(), null, null);
     }
 
     public static OperatorNotification targetReached(GroupBuy groupBuy) {
         return new OperatorNotification(groupBuy.getProduct().getOwner(),
                 "TARGET_REACHED-" + groupBuy.getId(), NotificationType.TARGET_REACHED, groupBuy,
-                null, null, groupBuy.getPaidQuantity(), groupBuy.getTargetQuantity());
+                groupBuy.getProduct(), null, null, groupBuy.getPaidQuantity(), groupBuy.getTargetQuantity());
     }
 
     public void markRead(Instant now) {

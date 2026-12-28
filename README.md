@@ -78,3 +78,9 @@ Flyway가 [`src/main/resources/db/migration/`](src/main/resources/db/migration/)
 - [API 명세](docs/group-buy-api.md) · [도메인 명세](docs/group-buy-domain.md) · [ADR](docs/adr/README.md)
 - [Docker 실행 안내](deploy/README.md) · [EC2 배포 안내](deploy/README-ec2.md)
 - [개발·이슈·PR 작업 규칙](AGENTS.md)
+
+## 일반 판매 추가
+
+일반 상품 바로 구매는 기존 주문·결제·배송·취소·반품·환불·복구를 공유한다. 상품 일반 판매가·판매 여부와 공통 상품 재고를 사용하며 결제 확정 직후 가상 배송을 요청한다. 공구는 기존처럼 성공 확정 후 배송을 요청한다. V19는 기존 주문과 알림에 상품 참조를 보정하고 공구 이력을 유지한다. 정책과 API는 [도메인 명세](docs/group-buy-domain.md), [API 명세](docs/group-buy-api.md), [ADR-0019](docs/adr/0019-2026-12-28-shared-purchase-orders.md), [ADR-0020](docs/adr/0020-2026-12-28-direct-sale-product-history.md)를 따른다.
+
+일반 구매와 공동구매는 상품 재고를 공유한다. 공구 목표·최대 수량은 별도의 모집 조건이며 재고 배정량이 아니다. 운영자는 상품 상세의 공통 재고를 설정해야 한다. V20은 기존 결제 대기 공구 확보 수량만 이관하고 공구 최대 수량을 가용 재고로 환산하지 않는다. 적용 전 구버전 주문 처리·스케줄러를 중단하고 남은 판매 재고를 확인한다. 자세한 정책은 [ADR-0021](docs/adr/0021-2026-12-28-shared-product-inventory.md)을 따른다.
