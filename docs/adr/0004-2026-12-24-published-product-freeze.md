@@ -1,11 +1,11 @@
 # ADR-0004: 공동구매 공개 후 상품 정보 고정
 
 - 작성일: 2026-12-24
-- 상태: ACCEPTED
+- 상태: SUPERSEDED
 - 결정일: 2026-12-24
 - 관련 명세: [도메인 명세](../group-buy-domain.md), [API 명세](../group-buy-api.md)
 - 관련 구현: [공동구매 서비스](../../src/main/java/com/gonggugonggu/groupbuy/service/GroupBuyService.java), [상품 서비스](../../src/main/java/com/gonggugonggu/product/service/ProductService.java)
-- 대체 관계: 없음
+- 대체 관계: [ADR-0020](0020-2026-12-28-direct-sale-product-history.md)로 대체됨.
 
 ## 맥락
 

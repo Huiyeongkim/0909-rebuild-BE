@@ -46,6 +46,57 @@ public class Product extends BaseEntity {
     @Column(name = "archived_at")
     private Instant archivedAt;
 
+    @Column(name = "sale_price")
+    private Long salePrice;
+
+    @Column(name = "sale_enabled", nullable = false)
+    private boolean saleEnabled;
+
+    @Column(name = "stock_quantity", nullable = false)
+    private int stockQuantity;
+
+    @Column(name = "reserved_quantity", nullable = false)
+    private int reservedQuantity;
+
+    @Column(name = "sale_published_at")
+    private Instant salePublishedAt;
+
+    public void configureSale(long price, int stock, boolean enabled, boolean hasThumbnail, Instant now) {
+        if (archivedAt != null || price < 1 || stock < reservedQuantity || stock < 0) {
+            throw new IllegalArgumentException("가격과 확보 수량 이상의 일반 판매 재고를 확인해 주세요.");
+        }
+        if (enabled && !hasThumbnail) throw new IllegalStateException("대표 이미지가 있어야 판매할 수 있습니다.");
+        salePrice = price;
+        stockQuantity = stock;
+        saleEnabled = enabled;
+        if (enabled && salePublishedAt == null) salePublishedAt = now;
+    }
+
+    public int availableQuantity() { return stockQuantity - reservedQuantity; }
+
+    public void reserve(int quantity) {
+        if (quantity < 1 || !saleEnabled || archivedAt != null || salePrice == null
+                || quantity > availableQuantity()) {
+            throw new IllegalStateException("판매 중인 상품과 구매 가능한 재고를 확인해 주세요.");
+        }
+        reservedQuantity = Math.addExact(reservedQuantity, quantity);
+    }
+
+    public void confirmReservation(int quantity) {
+        releaseReservation(quantity);
+        stockQuantity = Math.subtractExact(stockQuantity, quantity);
+    }
+
+    public void releaseReservation(int quantity) {
+        if (quantity < 1 || quantity > reservedQuantity) throw new IllegalStateException("확보 수량이 올바르지 않습니다.");
+        reservedQuantity -= quantity;
+    }
+
+    public void restoreStock(int quantity) {
+        if (quantity < 1) throw new IllegalArgumentException("복원 수량이 올바르지 않습니다.");
+        stockQuantity = Math.addExact(stockQuantity, quantity);
+    }
+
     private Product(Member owner, String name, String description, String category, long regularPrice) {
         if (owner.getRole() != MemberRole.OPERATOR) {
             throw new IllegalStateException("승인된 운영자만 상품을 등록할 수 있습니다.");
@@ -85,6 +136,7 @@ public class Product extends BaseEntity {
             throw new IllegalStateException("이미 보관된 상품입니다.");
         }
         archivedAt = now;
+        saleEnabled = false;
     }
 
     private void changeDetails(String name, String description, String category) {

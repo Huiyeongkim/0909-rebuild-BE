@@ -18,18 +18,20 @@ ADR은 이 서비스의 중요한 설계 선택과 그 이유를 코드와 함�
 | [ADR-0001](0001-2026-12-24-flyway-schema-migrations.md) | 2026-12-24 | ACCEPTED | Flyway로 MySQL 스키마 변경 관리 |
 | [ADR-0002](0002-2026-12-24-server-session-authentication.md) | 2026-12-24 | ACCEPTED | 서버 세션과 쿠키로 로그인 상태 관리 |
 | [ADR-0003](0003-2026-12-24-db-product-images.md) | 2026-12-24 | ACCEPTED | 상품 이미지를 MySQL에 저장 |
-| [ADR-0004](0004-2026-12-24-published-product-freeze.md) | 2026-12-24 | ACCEPTED | 공동구매 공개 후 상품 정보 고정 |
+| [ADR-0004](0004-2026-12-24-published-product-freeze.md) | 2026-12-24 | SUPERSEDED | 공동구매 공개 후 상품 정보 고정 |
 | [ADR-0005](0005-2026-12-24-toss-test-payment-confirmation.md) | 2026-12-24 | ACCEPTED | Toss 테스트 결제를 서버에서 확인하고 복구 |
-| [ADR-0006](0006-2026-12-24-order-cancellation-recovery.md) | 2026-12-24 | ACCEPTED | 주문 취소 접수와 결제 복원을 분리해 복구 |
+| [ADR-0006](0006-2026-12-24-order-cancellation-recovery.md) | 2026-12-24 | SUPERSEDED | 주문 취소 접수와 결제 복원을 분리해 복구 |
 | [ADR-0007](0007-2026-12-24-group-buy-close-settlement.md) | 2026-12-24 | ACCEPTED | 결제 대기 주문 정리 후 공동구매 성립 판정 |
-| [ADR-0008](0008-2026-12-24-virtual-shipping-reward.md) | 2026-12-24 | ACCEPTED | 가상 배송 상태 저장과 Toss 결제액 기준 구매 적립 |
+| [ADR-0008](0008-2026-12-24-virtual-shipping-reward.md) | 2026-12-24 | SUPERSEDED | 가상 배송 상태 저장과 Toss 결제액 기준 구매 적립 |
 | [ADR-0009](0009-2026-12-24-operator-reapplication-history.md) | 2026-12-24 | ACCEPTED | 운영자 신청 반려 후 새 신청을 이력으로 보존 |
-| [ADR-0010](0010-2026-12-24-order-return-refund.md) | 2026-12-24 | ACCEPTED | 가상 배송 주문의 반품 심사와 전액 환불 |
+| [ADR-0010](0010-2026-12-24-order-return-refund.md) | 2026-12-24 | SUPERSEDED | 가상 배송 주문의 반품 심사와 전액 환불 |
 | [ADR-0011](0011-2026-12-24-indefinite-points.md) | 2026-12-24 | ACCEPTED | 첫 버전 포인트를 유효기간 없이 유지 |
 | [ADR-0012](0012-2026-12-24-single-ec2-docker-deployment.md) | 2026-12-24 | SUPERSEDED | 단일 EC2에서 Docker Compose로 백엔드 배포 |
 | [ADR-0013](0013-2026-12-24-order-recovery-scheduling.md) | 2026-12-24 | ACCEPTED | 결제 만료·취소 복구 시도 간격과 미해결 건 조회 |
 | [ADR-0014](0014-2026-12-24-cancellation-record-settlement-candidates.md) | 2026-12-24 | ACCEPTED | 취소 기록과 정산 대상 후보를 주문 상태에서 조회 |
 | [ADR-0015](0015-2026-12-25-settlement-preview-policy.md) | 2026-12-25 | ACCEPTED | 시연용 5% 수수료·플랫폼 부담 포인트와 환불 제외 내역 |
 | [ADR-0016](0016-2026-12-25-split-ec2-ghcr-deployment.md) | 2026-12-25 | ACCEPTED | DB·앱 EC2 분리와 GHCR 이미지 배포 |
-| [ADR-0017](0017-2026-12-27-product-archive.md) | 2026-12-27 | ACCEPTED | 공동구매 이력이 있는 상품은 보관 |
+| [ADR-0017](0017-2026-12-27-product-archive.md) | 2026-12-27 | SUPERSEDED | 공동구매 이력이 있는 상품은 보관 |
 | [ADR-0018](0018-2026-12-27-group-buy-scheduling.md) | 2026-12-27 | ACCEPTED | 예약 공동구매를 시작 시각에 자동 공개 |
+| [ADR-0019](0019-2026-12-28-shared-purchase-orders.md) | 2026-12-28 | ACCEPTED | 일반 구매와 공동구매의 주문 처리 공유 |
+| [ADR-0020](0020-2026-12-28-direct-sale-product-history.md) | 2026-12-28 | ACCEPTED | 일반 판매 공개 후 상품 고정과 이력 보관 |

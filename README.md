@@ -78,3 +78,7 @@ Flyway가 [`src/main/resources/db/migration/`](src/main/resources/db/migration/)
 - [API 명세](docs/group-buy-api.md) · [도메인 명세](docs/group-buy-domain.md) · [ADR](docs/adr/README.md)
 - [Docker 실행 안내](deploy/README.md) · [EC2 배포 안내](deploy/README-ec2.md)
 - [개발·이슈·PR 작업 규칙](AGENTS.md)
+
+## 일반 판매 추가
+
+일반 상품 바로 구매는 기존 주문·결제·배송·취소·반품·환불·복구를 공유한다. 상품 일반 판매가·판매 여부·독립 배정 재고를 사용하며 결제 확정 직후 가상 배송을 요청한다. 공구는 기존처럼 성공 확정 후 배송을 요청한다. V19는 기존 주문과 알림에 상품 참조를 보정하고 공구 이력을 유지한다. 정책과 API는 [도메인 명세](docs/group-buy-domain.md), [API 명세](docs/group-buy-api.md), [ADR-0019](docs/adr/0019-2026-12-28-shared-purchase-orders.md), [ADR-0020](docs/adr/0020-2026-12-28-direct-sale-product-history.md)를 따른다.

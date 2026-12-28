@@ -1,10 +1,10 @@
 # ADR-0010: 가상 배송 주문의 반품 심사와 전액 환불
 
 - 작성일: 2026-12-24
-- 상태: ACCEPTED
+- 상태: SUPERSEDED
 - 결정일: 2026-12-24
 - 관련 명세: [도메인 명세](../group-buy-domain.md), [API 명세](../group-buy-api.md)
-- 대체 관계: 없음
+- 대체 관계: [ADR-0019](0019-2026-12-28-shared-purchase-orders.md)로 대체됨.
 
 ## 맥락
 

@@ -1,11 +1,11 @@
 # ADR-0006: 주문 취소를 접수와 결제 복원으로 나누어 복구
 
 - 작성일: 2026-12-24
-- 상태: ACCEPTED
+- 상태: SUPERSEDED
 - 결정일: 2026-12-24
 - 관련 명세: [도메인 명세](../group-buy-domain.md), [API 명세](../group-buy-api.md)
 - 관련 구현: [주문 취소 서비스](../../src/main/java/com/gonggugonggu/order/service/OrderCancellationService.java), [Toss HTTP 게이트웨이](../../src/main/java/com/gonggugonggu/payment/TossHttpGateway.java)
-- 대체 관계: 없음
+- 대체 관계: [ADR-0019](0019-2026-12-28-shared-purchase-orders.md)로 대체됨.
 
 ## 맥락
 

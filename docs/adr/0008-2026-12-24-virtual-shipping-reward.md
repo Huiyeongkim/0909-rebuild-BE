@@ -1,11 +1,11 @@
 # ADR-0008: 주문에 가상 배송 상태를 저장하고 완료 시 포인트를 지급
 
 - 작성일: 2026-12-24
-- 상태: ACCEPTED
+- 상태: SUPERSEDED
 - 결정일: 2026-12-24
 - 관련 명세: [도메인 명세](../group-buy-domain.md), [API 명세](../group-buy-api.md)
 - 관련 구현: [배송 진행 서비스](../../src/main/java/com/gonggugonggu/order/service/ShipmentProgressService.java), [포인트 적립 서비스](../../src/main/java/com/gonggugonggu/point/service/PurchaseRewardService.java)
-- 대체 관계: 없음
+- 대체 관계: [ADR-0019](0019-2026-12-28-shared-purchase-orders.md)로 대체됨.
 
 ## 맥락
 

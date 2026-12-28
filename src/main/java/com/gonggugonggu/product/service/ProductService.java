@@ -1,9 +1,9 @@
 package com.gonggugonggu.product.service;
 
-import com.gonggugonggu.member.domain.Member;
-import com.gonggugonggu.member.repository.MemberRepository;
 import com.gonggugonggu.groupbuy.domain.GroupBuyStatus;
 import com.gonggugonggu.groupbuy.repository.GroupBuyRepository;
+import com.gonggugonggu.member.domain.Member;
+import com.gonggugonggu.member.repository.MemberRepository;
 import com.gonggugonggu.product.domain.Product;
 import com.gonggugonggu.product.domain.ProductImage;
 import com.gonggugonggu.product.domain.ProductImageKind;
@@ -11,6 +11,7 @@ import com.gonggugonggu.product.dto.ProductImageData;
 import com.gonggugonggu.product.dto.ProductImageResponse;
 import com.gonggugonggu.product.dto.ProductRequest;
 import com.gonggugonggu.product.dto.ProductResponse;
+import com.gonggugonggu.product.dto.ProductSaleRequest;
 import com.gonggugonggu.product.dto.ProductUpdateRequest;
 import com.gonggugonggu.product.exception.ProductChangeConflictException;
 import com.gonggugonggu.product.exception.ProductImageNotFoundException;
@@ -19,6 +20,9 @@ import com.gonggugonggu.product.exception.ThumbnailAlreadyExistsException;
 import com.gonggugonggu.product.repository.ProductImageReference;
 import com.gonggugonggu.product.repository.ProductImageRepository;
 import com.gonggugonggu.product.repository.ProductRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -72,10 +76,10 @@ public class ProductService {
     @Transactional
     public ProductResponse update(String email, Long productId, ProductUpdateRequest request) {
         Product product = ownedWithLock(email, productId);
-        boolean published = hasPublishedGroupBuy(product);
+        boolean published = product.getSalePublishedAt() != null || hasPublishedGroupBuy(product);
         if (published && (product.getRegularPrice() != null || request.name() != null
                 || request.description() != null || request.category() != null || request.regularPrice() == null)) {
-            throw new IllegalStateException("공개된 공동구매의 상품은 수정할 수 없습니다.");
+            throw new IllegalStateException("판매 공개 이력이 있는 상품은 수정할 수 없습니다.");
         }
         product.update(request.name(), request.description(), request.category(), request.regularPrice());
         products.flush();
@@ -92,7 +96,10 @@ public class ProductService {
                 || buy.getStatus() == GroupBuyStatus.CLOSING)) {
             throw new ProductChangeConflictException("연결된 초안·예약·진행 중 공동구매를 먼저 정리해 주세요.");
         }
-        if (!linked.isEmpty()) {
+        if (product.isSaleEnabled() || product.getReservedQuantity() > 0) {
+            throw new ProductChangeConflictException("일반 판매를 중지하고 결제 대기 주문을 먼저 정리해 주세요.");
+        }
+        if (!linked.isEmpty() || product.getSalePublishedAt() != null) {
             product.archive(Instant.now());
             return;
         }
@@ -134,6 +141,42 @@ public class ProductService {
         images.delete(image);
     }
 
+    @Transactional
+    public ProductResponse configureSale(String email, Long productId, ProductSaleRequest request) {
+        Product product = ownedWithLock(email, productId);
+        product.configureSale(request.salePrice(), request.stockQuantity(), request.saleEnabled(),
+                images.existsByProductIdAndKind(productId, ProductImageKind.THUMBNAIL), Instant.now());
+        products.flush();
+        return response(product);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ProductResponse> listPublished(int page, int size) {
+        if (page < 0 || size < 1 || size > 50) throw new IllegalArgumentException("페이지 조건이 올바르지 않습니다.");
+        var result = products.findBySalePublishedAtIsNotNullAndArchivedAtIsNull(
+                PageRequest.of(page, size,
+                        Sort.by("id").descending()));
+        var references = images.findReferencesByProductIds(result.getContent().stream().map(Product::getId).toList())
+                .stream().collect(Collectors.groupingBy(ProductImageReference::productId));
+        return result.map(product -> ProductResponse.from(product, references.getOrDefault(product.getId(), List.of()), true));
+    }
+
+    @Transactional(readOnly = true)
+    public ProductResponse getPublished(Long id) {
+        Product product = products.findByIdAndSalePublishedAtIsNotNullAndArchivedAtIsNull(id)
+                .orElseThrow(ProductNotFoundException::new);
+        return ProductResponse.from(product, images.findReferencesByProductIds(List.of(id)), true);
+    }
+
+    @Transactional(readOnly = true)
+    public ProductImageData publicImage(Long productId, Long imageId) {
+        Product product = products.findById(productId).orElseThrow(ProductNotFoundException::new);
+        if (product.getSalePublishedAt() == null) throw new ProductNotFoundException();
+        ProductImage image = images.findByIdAndProductId(imageId, productId)
+                .orElseThrow(ProductImageNotFoundException::new);
+        return new ProductImageData(image.getMimeType(), image.content());
+    }
+
     private Product owned(String email, Long productId) {
         return products.findByIdAndOwnerEmailAndArchivedAtIsNull(productId, email)
                 .orElseThrow(ProductNotFoundException::new);
@@ -149,8 +192,8 @@ public class ProductService {
     }
 
     private void ensureMutable(Product product) {
-        if (hasPublishedGroupBuy(product)) {
-            throw new IllegalStateException("공개된 공동구매의 상품은 수정할 수 없습니다.");
+        if (product.getSalePublishedAt() != null || hasPublishedGroupBuy(product)) {
+            throw new IllegalStateException("판매 공개 이력이 있는 상품은 수정할 수 없습니다.");
         }
     }
 

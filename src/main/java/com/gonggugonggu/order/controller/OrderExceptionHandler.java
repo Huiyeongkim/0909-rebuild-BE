@@ -5,6 +5,7 @@ import com.gonggugonggu.groupbuy.exception.GroupBuyNotFoundException;
 import com.gonggugonggu.order.service.OrderNotFoundException;
 import com.gonggugonggu.payment.TossPaymentException;
 import com.gonggugonggu.payment.TossUnavailableException;
+import com.gonggugonggu.product.exception.ProductNotFoundException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -16,7 +17,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 @RestControllerAdvice(assignableTypes = {OrderController.class, OperatorOrderController.class,
         AdminOrderRecoveryController.class})
 public class OrderExceptionHandler {
-    @ExceptionHandler({OrderNotFoundException.class, GroupBuyNotFoundException.class})
+    @ExceptionHandler({OrderNotFoundException.class, GroupBuyNotFoundException.class, ProductNotFoundException.class})
     ResponseEntity<ApiError> notFound() {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(new ApiError("ORDER_NOT_FOUND", "주문을 찾을 수 없습니다."));

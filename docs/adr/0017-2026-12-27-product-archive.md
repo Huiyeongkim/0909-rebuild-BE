@@ -1,10 +1,10 @@
 # ADR-0017: 공동구매 이력이 있는 상품은 보관한다
 
 - 작성일: 2026-12-27
-- 상태: ACCEPTED
+- 상태: SUPERSEDED
 - 결정일: 2026-12-27
 - 관련 명세: [도메인 명세](../group-buy-domain.md), [API 명세](../group-buy-api.md)
-- 대체 관계: 없음
+- 대체 관계: [ADR-0020](0020-2026-12-28-direct-sale-product-history.md)로 대체됨.
 
 ## 맥락
 

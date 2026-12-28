@@ -1,8 +1,8 @@
 package com.gonggugonggu.order.repository;
 
+import com.gonggugonggu.groupbuy.domain.GroupBuyStatus;
 import com.gonggugonggu.order.domain.Order;
 import com.gonggugonggu.order.domain.OrderStatus;
-import com.gonggugonggu.groupbuy.domain.GroupBuyStatus;
 import com.gonggugonggu.order.domain.ShipmentStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
@@ -28,8 +28,10 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     Page<Order> findByMemberEmail(String email, Pageable pageable);
 
     @EntityGraph(attributePaths = "groupBuy")
-    @Query("select o from PurchaseOrder o where o.groupBuy.id = :groupBuyId "
-            + "and o.groupBuy.product.owner.email = :email "
+    @Query("select o from PurchaseOrder o left join o.groupBuy g "
+            + "where ((:groupBuyId is null and o.orderType = com.gonggugonggu.order.domain.OrderType.DIRECT) "
+            + "or g.id = :groupBuyId) "
+            + "and o.product.owner.email = :email "
             + "and (:orderId is null or o.id = :orderId) "
             + "and (:status is null or o.status = :status)")
     Page<Order> searchOwned(@Param("email") String email, @Param("groupBuyId") Long groupBuyId,
@@ -37,9 +39,11 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
                             Pageable pageable);
 
     @EntityGraph(attributePaths = "groupBuy")
-    @Query("select o from PurchaseOrder o where o.groupBuy.id = :groupBuyId "
-            + "and o.groupBuy.product.owner.email = :email "
-            + "and o.groupBuy.status = com.gonggugonggu.groupbuy.domain.GroupBuyStatus.SUCCEEDED "
+    @Query("select o from PurchaseOrder o left join o.groupBuy g "
+            + "where ((:groupBuyId is null and o.orderType = com.gonggugonggu.order.domain.OrderType.DIRECT) "
+            + "or g.id = :groupBuyId) "
+            + "and o.product.owner.email = :email "
+            + "and (o.orderType = com.gonggugonggu.order.domain.OrderType.DIRECT or g.status = com.gonggugonggu.groupbuy.domain.GroupBuyStatus.SUCCEEDED) "
             + "and o.status = com.gonggugonggu.order.domain.OrderStatus.PAID "
             + "and o.shipmentStatus = com.gonggugonggu.order.domain.ShipmentStatus.DELIVERED "
             + "and o.deliveredAt < :cutoff "
@@ -50,8 +54,10 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
             Pageable pageable);
 
     @EntityGraph(attributePaths = "groupBuy")
-    @Query("select o from PurchaseOrder o where o.groupBuy.id = :groupBuyId "
-            + "and o.groupBuy.product.owner.email = :email "
+    @Query("select o from PurchaseOrder o left join o.groupBuy g "
+            + "where ((:groupBuyId is null and o.orderType = com.gonggugonggu.order.domain.OrderType.DIRECT) "
+            + "or g.id = :groupBuyId) "
+            + "and o.product.owner.email = :email "
             + "and o.status = com.gonggugonggu.order.domain.OrderStatus.CANCELLED "
             + "and o.cancellationCompletedAt is not null "
             + "and o.refundPolicyId = 'FULL_REFUND_V1' "
@@ -67,9 +73,6 @@ public interface OrderRepository extends JpaRepository<Order, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from PurchaseOrder o where o.id = :id")
     Optional<Order> findWithLockById(@Param("id") Long id);
-
-    @Query("select o.groupBuy.id from PurchaseOrder o where o.id = :id and o.member.email = :email")
-    Optional<Long> findGroupBuyIdByIdAndMemberEmail(@Param("id") Long id, @Param("email") String email);
 
     @EntityGraph(attributePaths = "groupBuy")
     @Query("select o from PurchaseOrder o where o.status = :cancelling "

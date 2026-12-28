@@ -1,19 +1,20 @@
 package com.gonggugonggu.product.controller;
 
 import com.gonggugonggu.auth.dto.ApiError;
-import com.gonggugonggu.product.exception.ProductImageNotFoundException;
 import com.gonggugonggu.product.exception.ProductChangeConflictException;
+import com.gonggugonggu.product.exception.ProductImageNotFoundException;
 import com.gonggugonggu.product.exception.ProductNotFoundException;
 import com.gonggugonggu.product.exception.ThumbnailAlreadyExistsException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
-@RestControllerAdvice(assignableTypes = ProductController.class)
+@RestControllerAdvice(assignableTypes = {ProductController.class, PublicProductController.class})
 public class ProductExceptionHandler {
     @ExceptionHandler(ProductNotFoundException.class)
     ResponseEntity<ApiError> productNotFound() {
@@ -36,7 +37,7 @@ public class ProductExceptionHandler {
     @ExceptionHandler(IllegalStateException.class)
     ResponseEntity<ApiError> publishedProduct() {
         return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(new ApiError("PRODUCT_PUBLISHED", "공개된 공동구매에 연결된 상품은 수정할 수 없습니다."));
+                .body(new ApiError("PRODUCT_PUBLISHED", "판매 공개 이력 또는 대표 이미지 등 판매 설정 조건을 확인해 주세요."));
     }
 
     @ExceptionHandler(ProductChangeConflictException.class)
@@ -46,7 +47,7 @@ public class ProductExceptionHandler {
     }
 
     @ExceptionHandler({IllegalArgumentException.class, MethodArgumentTypeMismatchException.class,
-            MissingServletRequestPartException.class})
+            MissingServletRequestPartException.class, MethodArgumentNotValidException.class})
     ResponseEntity<ApiError> invalidRequest() {
         return ResponseEntity.badRequest()
                 .body(new ApiError("INVALID_REQUEST", "요청 값이 올바르지 않습니다."));

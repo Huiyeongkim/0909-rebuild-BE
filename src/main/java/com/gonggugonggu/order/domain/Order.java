@@ -5,6 +5,7 @@ import com.gonggugonggu.common.entity.BaseEntity;
 import com.gonggugonggu.groupbuy.domain.GroupBuy;
 import com.gonggugonggu.groupbuy.domain.GroupBuyStatus;
 import com.gonggugonggu.member.domain.Member;
+import com.gonggugonggu.product.domain.Product;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -21,6 +22,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
+import java.util.Objects;
 import java.util.UUID;
 
 @Entity(name = "PurchaseOrder")
@@ -36,9 +38,17 @@ public class Order extends BaseEntity {
     @JoinColumn(name = "member_id", nullable = false)
     private Member member;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "group_buy_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "group_buy_id")
     private GroupBuy groupBuy;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "product_id", nullable = false)
+    private Product product;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "order_type", nullable = false, length = 20)
+    private OrderType orderType;
 
     @Column(name = "idempotency_key", nullable = false, length = 100)
     private String idempotencyKey;
@@ -153,16 +163,18 @@ public class Order extends BaseEntity {
     @Column(name = "address_line2", length = 255)
     private String addressLine2;
 
-    private Order(Member member, GroupBuy groupBuy, MemberAddress address, String idempotencyKey,
+    private Order(Member member, GroupBuy groupBuy, Product product, MemberAddress address, String idempotencyKey,
                   Long thumbnailImageId, int quantity, long totalPrice, long pointAmount, Instant now) {
         this.member = member;
         this.groupBuy = groupBuy;
+        this.product = product;
+        this.orderType = groupBuy == null ? OrderType.DIRECT : OrderType.GROUP_BUY;
         this.idempotencyKey = idempotencyKey;
         this.tossOrderId = "gonggu-" + UUID.randomUUID();
         this.addressId = address.getId();
-        this.productName = groupBuy.getProduct().getName();
+        this.productName = product.getName();
         this.thumbnailImageId = thumbnailImageId;
-        this.unitPrice = groupBuy.getUnitPrice();
+        this.unitPrice = groupBuy == null ? product.getSalePrice() : groupBuy.getUnitPrice();
         this.quantity = quantity;
         this.totalPrice = totalPrice;
         this.pointAmount = pointAmount;
@@ -181,9 +193,18 @@ public class Order extends BaseEntity {
 
     public static Order create(Member member, GroupBuy groupBuy, MemberAddress address, String idempotencyKey,
                                Long thumbnailImageId, int quantity, long totalPrice, long pointAmount, Instant now) {
-        return new Order(member, groupBuy, address, idempotencyKey, thumbnailImageId,
+        return new Order(member, groupBuy, groupBuy.getProduct(), address, idempotencyKey, thumbnailImageId,
                 quantity, totalPrice, pointAmount, now);
     }
+
+    public static Order direct(Member member, Product product, MemberAddress address, String key,
+                               Long thumbnailId, int quantity, long total, long points, Instant now) {
+        return new Order(member, null, product, address, key, thumbnailId, quantity, total, points, now);
+    }
+
+    public boolean isDirect() { return orderType == OrderType.DIRECT; }
+    public Long groupBuyId() { return groupBuy == null ? null : groupBuy.getId(); }
+    public boolean fulfillmentAllowed() { return isDirect() || groupBuy.getStatus() == GroupBuyStatus.SUCCEEDED; }
 
     public void markPaid() {
         if (status != OrderStatus.PAYMENT_PENDING || paymentStatus != PaymentStatus.PENDING) {
@@ -247,7 +268,7 @@ public class Order extends BaseEntity {
     }
 
     public boolean canReturn(Instant now) {
-        if (groupBuy.getStatus() != GroupBuyStatus.SUCCEEDED || status != OrderStatus.PAID
+        if (!fulfillmentAllowed() || status != OrderStatus.PAID
                 || returnStatus != null) return false;
         if (shipmentStatus == ShipmentStatus.IN_TRANSIT) return true;
         return shipmentStatus == ShipmentStatus.DELIVERED && deliveredAt != null
@@ -320,6 +341,8 @@ public class Order extends BaseEntity {
     }
 
     public boolean canCancel(Instant now) {
+        if (isDirect()) return status == OrderStatus.PAYMENT_PENDING
+                || (status == OrderStatus.PAID && shipmentStatus == ShipmentStatus.REQUESTED);
         if (groupBuy.getStatus() == GroupBuyStatus.SUCCEEDED) {
             return status == OrderStatus.PAID && shipmentStatus == ShipmentStatus.REQUESTED;
         }
@@ -328,7 +351,7 @@ public class Order extends BaseEntity {
     }
 
     public void requestShipment(Instant now) {
-        if (groupBuy.getStatus() != GroupBuyStatus.SUCCEEDED || status != OrderStatus.PAID
+        if (!fulfillmentAllowed() || status != OrderStatus.PAID
                 || shipmentStatus != null) {
             throw new IllegalStateException("배송을 시작할 주문이 아닙니다.");
         }
@@ -337,7 +360,7 @@ public class Order extends BaseEntity {
     }
 
     public void advanceShipment(Instant now) {
-        if (groupBuy.getStatus() != GroupBuyStatus.SUCCEEDED || status != OrderStatus.PAID
+        if (!fulfillmentAllowed() || status != OrderStatus.PAID
                 || nextShipmentTransitionAt == null || now.isBefore(nextShipmentTransitionAt)) {
             throw new IllegalStateException("배송 상태를 변경할 수 없습니다.");
         }
@@ -363,7 +386,7 @@ public class Order extends BaseEntity {
     }
 
     public boolean matches(Long groupBuyId, int quantity, long pointAmount, Long addressId) {
-        return groupBuy.getId().equals(groupBuyId) && this.quantity == quantity
+        return Objects.equals(groupBuyId(), groupBuyId) && this.quantity == quantity
                 && this.pointAmount == pointAmount && this.addressId.equals(addressId);
     }
 }

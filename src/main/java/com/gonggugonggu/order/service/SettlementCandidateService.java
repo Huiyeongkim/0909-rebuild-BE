@@ -2,8 +2,8 @@ package com.gonggugonggu.order.service;
 
 import com.gonggugonggu.groupbuy.exception.GroupBuyNotFoundException;
 import com.gonggugonggu.groupbuy.repository.GroupBuyRepository;
-import com.gonggugonggu.order.dto.SettlementCandidateResponse;
 import com.gonggugonggu.order.dto.RefundExclusionResponse;
+import com.gonggugonggu.order.dto.SettlementCandidateResponse;
 import com.gonggugonggu.order.repository.OrderRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -48,7 +48,7 @@ public class SettlementCandidateService {
         if (page < 0 || size < 1 || size > 50) {
             throw new IllegalArgumentException("페이지 조건이 올바르지 않습니다.");
         }
-        groupBuys.findByIdAndProductOwnerEmail(groupBuyId, email)
+        if (groupBuyId != null) groupBuys.findByIdAndProductOwnerEmail(groupBuyId, email)
                 .orElseThrow(GroupBuyNotFoundException::new);
     }
 }

@@ -217,6 +217,43 @@ class ProductFlowIntegrationTest {
                 .andExpect(status().isConflict());
     }
 
+    @Test
+    void directPublicationFreezesDetailsAndArchivedImagesRemainAvailable() throws Exception {
+        Client owner = operator("direct-" + UUID.randomUUID() + "@example.com");
+        long id = json.readTree(mvc.perform(post("/operator/products").session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"컵\",\"description\":\"설명\",\"category\":\"생활\",\"regularPrice\":1000}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("id").asLong();
+        String salePath = "/operator/products/" + id + "/sale";
+        String sale = "{\"salePrice\":900,\"stockQuantity\":2,\"saleEnabled\":true}";
+        mvc.perform(get("/products/" + id)).andExpect(status().isNotFound());
+        mvc.perform(patch(salePath).session(owner.session()).header("X-CSRF-TOKEN", owner.token())
+                .contentType(MediaType.APPLICATION_JSON).content(sale)).andExpect(status().isConflict());
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 1};
+        long imageId = json.readTree(mvc.perform(multipart("/operator/products/{id}/images", id)
+                .file(new MockMultipartFile("file", "cup.png", "image/png", png)).param("kind", "THUMBNAIL")
+                .session(owner.session()).header("X-CSRF-TOKEN", owner.token()))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("id").asLong();
+        String publicImage = "/products/" + id + "/images/" + imageId;
+        mvc.perform(get(publicImage)).andExpect(status().isNotFound());
+        mvc.perform(patch(salePath).session(owner.session()).header("X-CSRF-TOKEN", owner.token())
+                .contentType(MediaType.APPLICATION_JSON).content(sale)).andExpect(status().isOk());
+        mvc.perform(get(publicImage)).andExpect(status().isOk()).andExpect(content().bytes(png));
+        mvc.perform(patch("/operator/products/" + id).session(owner.session()).header("X-CSRF-TOKEN", owner.token())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"수정\"}"))
+                .andExpect(status().isConflict());
+        mvc.perform(delete("/operator/products/{id}/images/{imageId}", id, imageId).session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isConflict());
+        mvc.perform(delete("/operator/products/" + id).session(owner.session()).header("X-CSRF-TOKEN", owner.token()))
+                .andExpect(status().isConflict());
+        mvc.perform(patch(salePath).session(owner.session()).header("X-CSRF-TOKEN", owner.token())
+                .contentType(MediaType.APPLICATION_JSON).content(sale.replace("true", "false"))).andExpect(status().isOk());
+        mvc.perform(delete("/operator/products/" + id).session(owner.session()).header("X-CSRF-TOKEN", owner.token()))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/products/" + id)).andExpect(status().isNotFound());
+        mvc.perform(get(publicImage)).andExpect(status().isOk()).andExpect(content().bytes(png));
+    }
+
     private Client operator(String email) throws Exception {
         return login(email, true);
     }
