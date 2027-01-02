@@ -9,6 +9,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.util.List;
 
 @Component
 public class GroupBuyOpeningScheduler {
@@ -24,12 +25,20 @@ public class GroupBuyOpeningScheduler {
     @Scheduled(cron = "0 0 * * * *", zone = "Asia/Seoul")
     public void openDueGroupBuys() {
         Instant now = Instant.now();
-        for (Long id : groupBuys.findDueStartIds(GroupBuyStatus.SCHEDULED, now, PageRequest.of(0, 100))) {
-            try {
-                service.openScheduled(id, now);
-            } catch (RuntimeException exception) {
-                log.warn("공동구매 {} 예약 시작 실패: {}", id, exception.getClass().getSimpleName());
+        long afterId = 0;
+        while (true) {
+            List<Long> ids = groupBuys.findDueStartIdsAfter(
+                    GroupBuyStatus.SCHEDULED, now, afterId, PageRequest.of(0, 100));
+            if (ids.isEmpty()) return;
+            for (Long id : ids) {
+                try {
+                    service.openScheduled(id, now);
+                } catch (RuntimeException exception) {
+                    log.warn("공동구매 {} 예약 시작 실패: {}", id, exception.getClass().getSimpleName());
+                }
             }
+            // Failed rows remain scheduled; advance past them and retry on the next hourly run.
+            afterId = ids.getLast();
         }
     }
 }

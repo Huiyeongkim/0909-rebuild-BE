@@ -123,6 +123,8 @@ class AuthFlowIntegrationTest {
                 .andExpect(status().isNoContent())
                 .andExpect(authenticated());
         assertThat(client.session().getId()).isNotEqualTo(anonymousSessionId);
+        mvc.perform(get("/auth/me").session(client.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("MEMBER"));
 
         MvcResult refreshed = mvc.perform(get("/auth/csrf").session(client.session()))
                 .andExpect(status().isOk())
@@ -133,6 +135,7 @@ class AuthFlowIntegrationTest {
         mvc.perform(post("/auth/logout").session(client.session()).header("X-CSRF-TOKEN", freshToken))
                 .andExpect(status().isNoContent());
         assertThat(client.session().isInvalid()).isTrue();
+        mvc.perform(get("/auth/me")).andExpect(status().isUnauthorized());
         mvc.perform(get("/me/orders"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(unauthenticated());
@@ -165,6 +168,28 @@ class AuthFlowIntegrationTest {
                         .contentType("application/json").content("{"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
+    void sessionRoleChangesOnlyAfterLoginAgain() throws Exception {
+        Client client = csrfClient();
+        String email = "session-" + UUID.randomUUID() + "@example.com";
+        signup(client, email);
+        mvc.perform(post("/auth/login").session(client.session()).header("X-CSRF-TOKEN", client.token())
+                .contentType("application/json")
+                .content(json.writeValueAsString(Map.of("email", email, "password", "password123"))))
+                .andExpect(status().isNoContent());
+        jdbc.update("UPDATE members SET role = 'OPERATOR' WHERE email = ?", email);
+        mvc.perform(get("/auth/me").session(client.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("MEMBER"));
+        String freshToken = json.readTree(mvc.perform(get("/auth/csrf").session(client.session()))
+                .andReturn().getResponse().getContentAsString()).get("token").asText();
+        mvc.perform(post("/auth/login").session(client.session()).header("X-CSRF-TOKEN", freshToken)
+                .contentType("application/json")
+                .content(json.writeValueAsString(Map.of("email", email, "password", "password123"))))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/auth/me").session(client.session()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.role").value("OPERATOR"));
     }
 
     private void signup(Client client, String email) throws Exception {

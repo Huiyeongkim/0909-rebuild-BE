@@ -64,6 +64,37 @@ class GroupBuyFlowIntegrationTest {
     @Autowired GroupBuyClosingService closingService;
 
     @Test
+    void opensMoreThanOneBatchWithoutSkippingRowsAndResetsExpiredReservations() throws Exception {
+        Client owner = operator();
+        long productId = createProduct(owner);
+        byte[] png = {(byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 1};
+        mvc.perform(multipart("/operator/products/{id}/images", productId)
+                .file(new MockMultipartFile("file", "test.png", "image/png", png))
+                .param("kind", "THUMBNAIL").session(owner.session())
+                .header("X-CSRF-TOKEN", owner.token())).andExpect(status().isCreated());
+        Instant hour = Instant.now().truncatedTo(HOURS);
+        for (int i = 0; i < 102; i++) {
+            Instant end = i == 50 ? hour.minus(1, HOURS) : hour.plus(2, HOURS);
+            jdbc.update("INSERT INTO group_buys (product_id, title, unit_price, target_quantity, max_quantity, "
+                            + "starts_at, ends_at, status, created_at, updated_at) VALUES (?, ?, 100, 1, 10, ?, ?, "
+                            + "'SCHEDULED', CURRENT_TIMESTAMP(6), CURRENT_TIMESTAMP(6))",
+                    productId, "예약 " + i, LocalDateTime.ofInstant(hour.minus(2, HOURS), ZoneOffset.UTC), LocalDateTime.ofInstant(end, ZoneOffset.UTC));
+        }
+        // A future reservation must not be opened by this run.
+        jdbc.update("INSERT INTO group_buys (product_id, title, unit_price, target_quantity, max_quantity, "
+                        + "starts_at, ends_at, status, created_at, updated_at) VALUES (?, '미래 예약', 100, 1, 10, ?, ?, "
+                        + "'SCHEDULED', CURRENT_TIMESTAMP(6), CURRENT_TIMESTAMP(6))",
+                productId, LocalDateTime.ofInstant(hour.plus(2, HOURS), ZoneOffset.UTC), LocalDateTime.ofInstant(hour.plus(3, HOURS), ZoneOffset.UTC));
+        openingScheduler.openDueGroupBuys();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM group_buys WHERE product_id = ? AND status = 'OPEN'",
+                Integer.class, productId)).isEqualTo(101);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM group_buys WHERE product_id = ? AND status = 'DRAFT'",
+                Integer.class, productId)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM group_buys WHERE product_id = ? AND status = 'SCHEDULED'",
+                Integer.class, productId)).isEqualTo(1);
+    }
+
+    @Test
     void scheduledGroupBuyOpensAutomaticallyAndProductHistoryIsPreserved() throws Exception {
         Client owner = operator();
         long productId = createProduct(owner);
