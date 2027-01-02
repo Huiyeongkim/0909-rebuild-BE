@@ -4,11 +4,13 @@ import com.gonggugonggu.auth.dto.DemoLoginRequest;
 import com.gonggugonggu.auth.dto.LoginRequest;
 import com.gonggugonggu.auth.dto.SignupRequest;
 import com.gonggugonggu.auth.dto.SignupResponse;
+import com.gonggugonggu.auth.dto.SessionResponse;
 import com.gonggugonggu.auth.service.DemoLoginService;
 import com.gonggugonggu.auth.service.SignupService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -45,6 +47,12 @@ public class AuthController {
         this.authenticationManager = authenticationManager;
         this.sessionAuthenticationStrategy = sessionAuthenticationStrategy;
         this.securityContextRepository = securityContextRepository;
+    }
+
+    @GetMapping("/me")
+    public ResponseEntity<SessionResponse> me(Authentication authentication) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(SessionResponse.from(authentication));
     }
 
     @GetMapping("/csrf")

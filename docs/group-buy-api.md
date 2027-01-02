@@ -6,6 +6,7 @@
 
 | 메서드·경로 | 목적 | 주요 규칙 |
 | --- | --- | --- |
+| `GET /auth/me` | 현재 세션 역할 조회 | 세션의 `MEMBER`·`OPERATOR`·`ADMIN` 역할만 반환; 비로그인 `401`; 업무 데이터 조회와 분리 |
 | `GET /auth/csrf` | CSRF 토큰 조회 | 세션 쿠키와 함께 토큰을 받아 변경 요청의 `X-CSRF-TOKEN` 헤더에 전송 |
 | `POST /auth/signup` | 이메일·비밀번호 가입 | 이메일 중복 방지; 가입 포인트 3,000점 1회 지급; 가입만으로 로그인하지 않음 |
 | `POST /auth/login` | 기본 로그인 | 인증 성공 시 서버 세션과 `HttpOnly` 쿠키로 로그인 상태 생성 |
@@ -27,6 +28,8 @@
 운영자 신청은 로그인한 일반 회원만 할 수 있으며 성공 시 `201`과 신청 `id`, `memberId`, `memberEmail`, `status`, `rejectionReason`, `createdAt`, `updatedAt`을 반환한다. `rejectionReason`은 반려 상태에서만 문자열이고 나머지는 `null`이다. 대기 중이거나 승인된 신청은 재신청할 수 없고 `409`를 반환한다. 반려된 회원은 즉시 새 신청을 만들 수 있으며 과거 신청 행은 보존한다. `GET /operator-applications/me`는 가장 최근 본인 신청을 반환하고 이력이 없으면 `404`다. `GET /operator-applications/me/history`는 본인 이력을 최신순 배열로 반환한다. 관리자는 `GET /admin/operator-applications`에서 모든 신청 이력을 최신순으로 조회한다. 대기 신청 승인은 `200`과 `APPROVED` 상태를 반환한다. `POST /admin/operator-applications/{applicationId}/rejection`은 `reason`(공백 아닌 문자열, 입력 최대 500자) JSON을 받아 `200`과 `REJECTED` 상태·사유를 반환한다. 대기가 아닌 신청을 다시 승인하거나 반려하면 `409`, 없는 신청은 `404`, 잘못된 사유는 `400`이다. 관리자 API에 일반 회원이 접근하면 `403`이다. 승인으로 바뀐 역할은 재로그인 후 세션에 적용된다.
 
 ### 첫 인증 API의 요청·응답
+
+- `GET /auth/me`는 현재 인증된 세션의 역할만 `{"role":"MEMBER"}` 형태로 반환하며 `Cache-Control: no-store`를 적용한다. 역할은 `MEMBER`, `OPERATOR`, `ADMIN` 중 하나다. 회원 DB나 상품·운영자 신청 목록을 조회하지 않는다. 비로그인은 `401`이며, 프론트엔드는 서버·네트워크 오류를 비로그인으로 판별하지 않고 인증 확인 재시도를 제공한다. 운영자 승인·관리자 역할 변경은 기존대로 재로그인 후 반영한다.
 
 - `POST /auth/signup`은 `email`, `password` JSON을 받는다. 이메일은 공백을 제거하고 소문자로 정규화해 중복을 검사한다. 비밀번호는 8~72자이며 UTF-8 기준 72바이트 이하여야 한다. 성공하면 `201`과 `id`, `email`, `signupPoints`를 반환한다. 중복 이메일은 `409`, 잘못된 입력은 `400`이다.
 - `POST /auth/login`은 같은 두 필드를 받아 성공 시 `204`와 세션 쿠키를 반환한다. 잘못된 자격 증명은 `401`이며 어떤 필드가 틀렸는지 구분하지 않는다.
